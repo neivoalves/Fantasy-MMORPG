@@ -72,6 +72,14 @@ _Avoid_: Normal refinement interaction, protection item
 The per-attempt explicit confirmation required before a destruction-risk refinement attempt. It discloses the item, current and target refinement, success and destruction probabilities, consumed costs, and permanent outcome.
 _Avoid_: Generic warning, one-time opt-in
 
+**Ground-loot pickup**:
+The action that collects the nearest eligible ground drop within pickup range when the player presses the pickup key. It includes gold as well as inventory items and does not require selecting the drop first.
+_Avoid_: Click-to-loot, selected-item pickup
+
+**Loot reservation state**:
+The visible ownership status of a physical ground drop: reserved to the player, reserved to another player, or free-for-all after reservation expiry.
+_Avoid_: Hidden ownership, personal loot
+
 **Universal Health and Mana**:
 The two combat resources every class has: Health determines survival, and Mana powers active skills. They recover naturally and are not class-specific systems.
 _Avoid_: Rage, stamina, class resource
