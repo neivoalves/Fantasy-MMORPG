@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PROTOTYPE — Ground Loot Interaction</title>
+  <style>
+    :root { color-scheme: dark; --bg:#10151b; --panel:#1a232c; --line:#344451; --text:#e7edf2; --muted:#9aa8b4; --gold:#f4c75f; --magic:#69b6ff; --rare:#ffe26c; --epic:#ce8cff; --legend:#ff9d45; --mine:#6ee7a8; --other:#fb8c8c; }
+    * { box-sizing: border-box; } body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 system-ui,sans-serif; }
+    header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:16px; align-items:center; background:#131b22; }
+    h1 { font-size:16px; margin:0; } .badge { font-size:11px; padding:3px 7px; border:1px solid #b77b3b; color:#ffd498; border-radius:999px; }
+    main { display:grid; grid-template-columns: 235px minmax(520px, 1fr) 275px; min-height:calc(100vh - 57px); }
+    aside, .right { background:var(--panel); padding:14px; border-right:1px solid var(--line); } .right { border-left:1px solid var(--line); border-right:0; }
+    h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:0 0 9px; } p { margin:0 0 10px; }
+    button { width:100%; margin:4px 0; background:#243442; color:var(--text); border:1px solid #426072; padding:8px; border-radius:5px; cursor:pointer; text-align:left; } button:hover { background:#2d4252; } button.active { border-color:var(--gold); color:#ffe5a0; }
+    .play { padding:14px; min-width:0; } .hud { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px; background:#18212a; border:1px solid var(--line); border-radius:7px; margin-bottom:10px; }
+    .controls { color:var(--muted); font-size:12px; } kbd { padding:1px 4px; border:1px solid #60788a; border-radius:3px; color:#fff; }
+    #world { height:520px; border:1px solid #425866; border-radius:8px; position:relative; overflow:hidden; background:radial-gradient(circle at 50% 50%, #28402e 0%, #172a22 56%, #101a17 100%); }
+    #world::before { content:"DENSE HUNTING HOTSPOT"; position:absolute; top:13px; left:16px; font-size:11px; letter-spacing:.12em; color:#95ad9a; }
+    .player { width:34px; height:34px; border-radius:50%; background:#75c7ff; position:absolute; transform:translate(-50%,-50%); border:3px solid #d5f1ff; box-shadow:0 0 0 7px #75c7ff22; display:grid; place-items:center; color:#10202b; font-weight:800; }
+    .loot { position:absolute; transform:translate(-50%,-50%); min-width:86px; max-width:150px; padding:5px 7px; border-radius:4px; cursor:pointer; border:1px solid currentColor; background:#101a1ddd; text-align:center; box-shadow:0 2px 5px #0008; font-size:12px; }
+    .loot small { display:block; color:#d3dce2; font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .loot.selected { outline:2px solid white; transform:translate(-50%,-50%) scale(1.07); z-index:3; }
+    .loot.reserved-other { opacity:.48; cursor:not-allowed; } .loot.gold { color:var(--gold); } .loot.magic { color:var(--magic); } .loot.rare { color:var(--rare); } .loot.epic { color:var(--epic); } .loot.legendary { color:var(--legend); }
+    .legend { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; font-size:11px; color:var(--muted); }.dot { width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:3px; }
+    .notice { min-height:48px; border:1px solid var(--line); border-radius:6px; padding:8px; color:#dce7ed; background:#151d24; } .notice b { color:var(--gold); }
+    .state { margin-top:10px; background:#0e1419; border:1px solid var(--line); border-radius:6px; padding:8px; font:11px/1.4 ui-monospace,monospace; color:#c4d2dc; white-space:pre-wrap; max-height:205px; overflow:auto; }
+    .toggle { display:flex; gap:7px; align-items:center; margin:9px 0; color:#cad4db; }.toggle input { accent-color:#e2b553; }
+    .scenario { margin:10px 0; padding:9px; border:1px solid #3b4e5c; border-radius:6px; background:#172029; }.scenario b{color:#ffd890}.scenario button{font-size:12px}
+    .inventory { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; }.slot { height:44px; border:1px dashed #40515e; border-radius:4px; padding:4px; font-size:10px; color:#9dacb6; overflow:hidden; }.slot.filled { border-style:solid; color:#dfe9ee; background:#222e36; }
+    @media(max-width:900px){ main{grid-template-columns:1fr}.right,aside{border:0;border-bottom:1px solid var(--line)} #world{height:440px} }
+  </style>
+</head>
+<body>
+  <header><h1>Ground Loot Interaction</h1><span class="badge">THROWAWAY LOGIC PROTOTYPE — not production UI</span></header>
+  <main>
+    <aside>
+      <h2>Free play</h2>
+      <button id="spawnPack">Spawn dense pack</button>
+      <button id="spawnRare">Spawn reserved rare</button>
+      <button id="spawnOther">Spawn another player’s item</button>
+      <button id="movePlayer">Move to selected item</button>
+      <button id="pickupKey">Pick up nearest item <span style="float:right">F</span></button>
+      <button id="advance">Advance 4 seconds</button>
+      <button id="reset">Reset prototype</button>
+      <h2 style="margin-top:18px">Rules being explored</h2>
+      <label class="toggle"><input id="goldAuto" type="checkbox" checked> Auto-pick gold in short range</label>
+      <label class="toggle"><input id="lowFilter" type="checkbox"> Hide Common labels</label>
+      <label class="toggle"><input id="otherVisible" type="checkbox" checked> Show other reserved drops</label>
+      <p class="controls"><kbd>F</kbd> picks up the nearest eligible item in range. Clicking a visible label is only for inspection. Movement is simulated through the button.</p>
+      <h2 style="margin-top:18px">Guided walkthroughs</h2>
+      <div class="scenario"><b>1. Dense clear</b><br>Can targeted pickup stay readable?<button data-scenario="dense">Load</button></div>
+      <div class="scenario"><b>2. Rare reservation</b><br>Can ownership be clear without hiding the excitement?<button data-scenario="rare">Load</button></div>
+      <div class="scenario"><b>3. Expiry race</b><br>What should an expired reservation feel like?<button data-scenario="expiry">Load</button></div>
+    </aside>
+    <section class="play">
+      <div class="hud"><div><b>Gold:</b> <span id="gold">0</span> &nbsp; <b>Time:</b> <span id="time">0</span>s &nbsp; <b>Selected:</b> <span id="selected">none</span></div><div class="controls">Reservation 8s → free-for-all · Despawn 60s</div></div>
+      <div id="world"><div id="player" class="player" style="left:50%;top:56%">YOU</div></div>
+      <div class="legend"><span><i class="dot" style="background:var(--gold)"></i>Gold</span><span><i class="dot" style="background:var(--magic)"></i>Magic</span><span><i class="dot" style="background:var(--rare)"></i>Rare</span><span><i class="dot" style="background:var(--epic)"></i>Epic</span><span><i class="dot" style="background:var(--legend)"></i>Legendary</span><span>dim = another player’s reservation</span></div>
+      <div id="notice" class="notice">Press <b>F</b> near an item to pick up the nearest eligible drop. Gold is automatic only inside the short pickup radius.</div>
+      <div class="state" id="state"></div>
+    </section>
+    <section class="right"><h2>Inventory (8 slots)</h2><div id="inventory" class="inventory"></div><h2 style="margin-top:18px">Prototype question</h2><p>Does <b>click to select + F to pick up</b>, with automatic nearby gold only, preserve visible drops without making a dense clear feel like a clicking chore?</p><p>Test the switches and tell me what feels wrong. The printed state exposes exactly why any pickup succeeds or fails.</p></section>
+  </main>
+  <script>
+    const world = document.querySelector('#world');
+    const state = { time:0, gold:0, px:50, py:56, selected:null, drops:[], inventory:[], id:0, message:'' };
+    const names = {Common:'Worn Axe',Magic:'Azure Mantle',Rare:'Stormbound Ring',Epic:'Ember Staff',Legendary:'Sunfall Aegis',Jewel:'Refinement Jewel'};
+    const rarities = ['Common','Magic','Rare','Epic','Legendary'];
+    function addDrop(type, owner='you', x=20+Math.random()*60, y=22+Math.random()*58, label){ state.drops.push({id:++state.id,type,owner,x,y,label:label||names[type]||type,at:state.time}); }
+    function distance(d){ return Math.hypot(d.x-state.px,d.y-state.py); }
+    function ownership(d){ const age=state.time-d.at; return age>=8 ? 'free' : d.owner; }
+    function visible(d){ return !(ownership(d)==='other' && !document.querySelector('#otherVisible').checked) && !(d.type==='Common' && document.querySelector('#lowFilter').checked); }
+    function displayName(d){ return d.type==='Gold' ? `${d.label} gold` : d.label; }
+    function render(){
+      [...world.querySelectorAll('.loot')].forEach(n=>n.remove());
+      for(const d of state.drops.filter(visible)){
+        const el=document.createElement('button'); el.className=`loot ${d.type.toLowerCase()} ${ownership(d)==='other'?'reserved-other':''} ${state.selected===d.id?'selected':''}`;
+        el.style.left=d.x+'%';el.style.top=d.y+'%';el.innerHTML=`${displayName(d)}<small>${ownership(d)==='free'?'FREE FOR ALL':ownership(d)==='you'?'RESERVED TO YOU':'RESERVED TO OTHER'} · ${Math.max(0,8-(state.time-d.at))}s</small>`;
+        el.onclick=()=>{ if(ownership(d)==='other'){note('This item is reserved to another player.');return;} state.selected=d.id; note(`Selected ${displayName(d)}. Press F when in pickup range.`); render(); };
+        world.append(el);
+      }
+      document.querySelector('#gold').textContent=state.gold; document.querySelector('#time').textContent=state.time; const s=state.drops.find(d=>d.id===state.selected); document.querySelector('#selected').textContent=s?displayName(s):'none';
+      document.querySelector('#notice').innerHTML=state.message||'Select an item, then press <b>F</b> to pick it up.';
+      document.querySelector('#player').style.left=state.px+'%';document.querySelector('#player').style.top=state.py+'%';
+      const inv=document.querySelector('#inventory'); inv.innerHTML=''; for(let i=0;i<8;i++){ const v=state.inventory[i];const slot=document.createElement('div');slot.className='slot '+(v?'filled':'');slot.textContent=v||'empty';inv.append(slot); }
+      document.querySelector('#state').textContent=JSON.stringify({time:state.time,player:{x:state.px,y:state.py},selected:state.selected,drops:state.drops.map(d=>({item:displayName(d),owner:ownership(d),distance:+distance(d).toFixed(1),visible:visible(d)})),inventory:state.inventory,gold:state.gold},null,2);
+    }
+    function note(x){state.message=x;}
+    function pickup(){ const d=state.drops.filter(d=>ownership(d)!=='other'&&distance(d)<=13).sort((a,b)=>distance(a)-distance(b))[0]; if(!d){note('No eligible item is within pickup range. Move closer to loot or wait for its reservation to expire.');render();return;} state.selected=d.id; if(d.type!=='Gold' && state.inventory.length>=8){note('Denied: inventory is full.');render();return;} if(d.type==='Gold'){state.gold+=Number(d.label);note(`Picked up nearest drop: ${d.label} gold.`)}else{state.inventory.push(displayName(d));note(`Picked up nearest item: ${displayName(d)}.`)} state.drops=state.drops.filter(x=>x.id!==d.id);state.selected=null;render(); }
+    function autoGold(){ if(!document.querySelector('#goldAuto').checked)return; for(const d of [...state.drops]) if(d.type==='Gold'&&ownership(d)!=='other'&&distance(d)<=13){state.gold+=Number(d.label);state.drops=state.drops.filter(x=>x.id!==d.id);note(`Auto-picked ${d.label} gold at close range.`);} }
+    function advance(n=4){state.time+=n;state.drops=state.drops.filter(d=>state.time-d.at<60);autoGold();render();}
+    function reset(){Object.assign(state,{time:0,gold:0,px:50,py:56,selected:null,drops:[],inventory:[],id:0,message:'Fresh field. Spawn drops or load a walkthrough.'});render();}
+    function load(kind){reset(); if(kind==='dense'){ for(let i=0;i<14;i++) addDrop(i%3===0?'Gold':rarities[i%rarities.length],'you',17+(i%5)*16,27+Math.floor(i/5)*19,i%3===0?String(10+i*4):undefined);note('Dense clear: labels overlap less than they would in a real field, but test which items deserve attention.'); }
+      if(kind==='rare'){ addDrop('Gold','you',43,54,'72');addDrop('Rare','you',55,42);addDrop('Epic','other',66,35);addDrop('Common','you',38,36);note('Rare reservation: your Rare is bright and selectable; the Epic is visible but dim and unavailable.'); }
+      if(kind==='expiry'){ addDrop('Legendary','other',58,39);state.time=6;note('Expiry race: advance 4 seconds. The Legendary becomes free-for-all at 8s, but remains physical in the world.'); }
+      render(); }
+    document.querySelector('#spawnPack').onclick=()=>load('dense');document.querySelector('#spawnRare').onclick=()=>{addDrop('Rare','you',48,38);note('Spawned a reserved Rare.');render()};document.querySelector('#spawnOther').onclick=()=>{addDrop('Epic','other',66,37);note('Spawned another player’s reserved Epic.');render()};
+    document.querySelector('#movePlayer').onclick=()=>{const d=state.drops.find(d=>d.id===state.selected);if(!d){note('Select an item first.');render();return;}state.px=d.x;state.py=d.y+6;autoGold();note(`Moved into pickup range of ${displayName(d)}.`);render()};document.querySelector('#pickupKey').onclick=pickup;document.querySelector('#advance').onclick=()=>advance();document.querySelector('#reset').onclick=reset;
+    document.querySelectorAll('[data-scenario]').forEach(b=>b.onclick=()=>load(b.dataset.scenario));document.querySelector('#goldAuto').onchange=()=>{autoGold();render()};document.querySelector('#lowFilter').onchange=render;document.querySelector('#otherVisible').onchange=render;window.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='f')pickup()}); reset();
+  </script>
+</body>
+</html>
