@@ -28,6 +28,22 @@ _Avoid_: Closed external playtest, public MVP
 A voluntary progression cycle available at level 400 that returns the character to level 1, retains equipment and skills, and grants permanent starting attribute points.
 _Avoid_: Prestige, rebirth
 
+**Experience relevance**:
+The relationship between a character's current level and a monster's intended level band that determines the experience awarded. Reset count and map access do not directly determine experience relevance.
+_Avoid_: Reset-scaled experience, map-only experience
+
+**Map unlock**:
+The permanent access state for a world map. Map 1 is always available, Map 2 unlocks during the first level journey, and Map 3 unlocks upon completing the first Reset.
+_Avoid_: Instance access, internal map gate
+
+**World band**:
+The progression region whose monsters, rewards, and danger are intended for a range of completed Resets. World bands guide the efficient route but do not impose internal Reset gates within an unlocked map.
+_Avoid_: Difficulty mode, hard reset gate
+
+**Reset journey target**:
+A telemetry and playtest target for average time from level 1 to level 400 within a completed-Reset band. It is not a player-facing promise or a mandatory completion time.
+_Avoid_: Time limit, reset timer
+
 **Universal Health and Mana**:
 The two combat resources every class has: Health determines survival, and Mana powers active skills. They recover naturally and are not class-specific systems.
 _Avoid_: Rage, stamina, class resource
