@@ -27,3 +27,39 @@ _Avoid_: Closed external playtest, public MVP
 **Reset**:
 A voluntary progression cycle available at level 400 that returns the character to level 1, retains equipment and skills, and grants permanent starting attribute points.
 _Avoid_: Prestige, rebirth
+
+**Universal Health and Mana**:
+The two combat resources every class has: Health determines survival, and Mana powers active skills. They recover naturally and are not class-specific systems.
+_Avoid_: Rage, stamina, class resource
+
+**Sustainable normal grinding**:
+The expected state of same-tier hunting in which ordinary pack clearing can continue without scheduled recovery breaks or potion consumption; recovery pressure comes from overreach, unusual damage, or depleted reserves.
+_Avoid_: Potion-led grinding, mandatory downtime
+
+**Manual potion activation**:
+Potion use that occurs only from an explicit player input. The MVP has no threshold-triggered or automatic potion use.
+_Avoid_: Auto-potion, automatic recovery
+
+**In-combat recovery**:
+The slow natural Health and Mana regeneration active while a character is in combat. It is distinct from the faster recovery available after combat.
+_Avoid_: No-combat-only regeneration
+
+**Accelerated recovery**:
+The faster natural Health and Mana regeneration that begins after a short period with no hostile action or damage. Movement, targeting, looting, and nearby monsters do not prevent it.
+_Avoid_: Proximity-based recovery
+
+**Independent potion cooldowns**:
+The rule that Health and Mana potions have separate cooldowns, so using one does not delay use of the other.
+_Avoid_: Shared potion cooldown
+
+**Resource-family potion cooldown**:
+The cooldown shared by every potion tier for one resource type. Drinking any Health potion delays all Health potions but not Mana potions, and vice versa.
+_Avoid_: Tier-specific cooldown
+
+**Potion tier**:
+One of the three progression-banded, shop-purchasable Health or Mana potion strengths: early, mid, or late.
+_Avoid_: Potion rarity
+
+**Manual instant potion**:
+A shop-purchased potion that immediately restores Health or Mana only when the player activates it. It may be used while moving or during a hard cast without interrupting that action.
+_Avoid_: Recovery-over-time potion, auto-potion
