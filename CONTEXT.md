@@ -60,6 +60,18 @@ _Avoid_: Stretch content, production backlog
 The minimum observed outcomes required within the validation window to treat the public MVP as validated: returning sessions, first resets and continued reset play, loot-driven build decisions, positive loop ratings, and no confirmed durable-transaction loss or duplication.
 _Avoid_: Download target, revenue goal
 
+**Conditional item destruction**:
+The intentional refinement outcome in which a failed high-level attempt permanently removes the refined item according to its disclosed probability. It is part of the public-MVP refinement contract rather than a later-release change.
+_Avoid_: Transaction loss, accidental deletion
+
+**Refinement NPC**:
+The NPC required for every destruction-risk refinement attempt, beginning with +10 to +11. It is the future interaction point for an optional item-protection consumable without changing the core refinement flow.
+_Avoid_: Normal refinement interaction, protection item
+
+**Destruction-risk confirmation**:
+The per-attempt explicit confirmation required before a destruction-risk refinement attempt. It discloses the item, current and target refinement, success and destruction probabilities, consumed costs, and permanent outcome.
+_Avoid_: Generic warning, one-time opt-in
+
 **Universal Health and Mana**:
 The two combat resources every class has: Health determines survival, and Mana powers active skills. They recover naturally and are not class-specific systems.
 _Avoid_: Rage, stamina, class resource
