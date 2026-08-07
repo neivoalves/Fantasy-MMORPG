@@ -44,6 +44,22 @@ _Avoid_: Difficulty mode, hard reset gate
 A telemetry and playtest target for average time from level 1 to level 400 within a completed-Reset band. It is not a player-facing promise or a mandatory completion time.
 _Avoid_: Time limit, reset timer
 
+**Visual equipment tier**:
+A distinct class-specific equipment appearance tier. The public MVP has three visual equipment tiers per class, while its five mechanical equipment tiers remain separate progression tiers.
+_Avoid_: Mechanical equipment tier, rarity
+
+**Validation window**:
+The eight-week period after stable public-MVP launch in which player behavior is evaluated against the combat, reset, and loot-build hypotheses. Downloads, donations, and revenue do not themselves establish validation success.
+_Avoid_: Launch period, revenue target
+
+**MVP content floor**:
+The smallest public-MVP content scope that still tests the three validation hypotheses: three solo-viable classes, three maps, the Reset 20 world-band route, five mechanical equipment tiers, and three visual equipment tiers per class.
+_Avoid_: Stretch content, production backlog
+
+**Validation scorecard**:
+The minimum observed outcomes required within the validation window to treat the public MVP as validated: returning sessions, first resets and continued reset play, loot-driven build decisions, positive loop ratings, and no confirmed durable-transaction loss or duplication.
+_Avoid_: Download target, revenue goal
+
 **Universal Health and Mana**:
 The two combat resources every class has: Health determines survival, and Mana powers active skills. They recover naturally and are not class-specific systems.
 _Avoid_: Rage, stamina, class resource
