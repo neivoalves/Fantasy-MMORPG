@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PROTOTYPE — Phase 0 Combat Interaction Contract</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111713;
+      --panel: #19211c;
+      --panel-2: #202b24;
+      --line: #344239;
+      --text: #edf3ee;
+      --muted: #a7b5aa;
+      --accent: #d6a84b;
+      --accent-2: #79b68b;
+      --danger: #d66f68;
+      --blue: #73a9d8;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    button { font: inherit; }
+    .page { width: min(1480px, 100%); margin: 0 auto; padding: 24px; }
+    .eyebrow { color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    h1 { margin: 5px 0 8px; font-size: clamp(27px, 4vw, 42px); line-height: 1.08; }
+    .intro { max-width: 960px; color: var(--muted); margin: 0 0 18px; }
+    .hypothesis {
+      border-left: 4px solid var(--accent);
+      background: #171e19;
+      padding: 12px 14px;
+      margin-bottom: 18px;
+    }
+    .hypothesis strong { color: var(--accent); }
+    .layout { display: grid; grid-template-columns: minmax(600px, 1.45fr) minmax(330px, .75fr); gap: 16px; }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+    .panel-title { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .panel-title h2, .panel-title h3 { margin: 0; font-size: 16px; }
+    .small { color: var(--muted); font-size: 12px; }
+
+    #arena {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      min-height: 390px;
+      overflow: hidden;
+      cursor: crosshair;
+      background:
+        radial-gradient(circle at 30% 50%, rgba(103, 139, 104, .18), transparent 24%),
+        linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px),
+        #202a22;
+      background-size: auto, 44px 44px, 44px 44px, auto;
+    }
+    .arena-note { position: absolute; left: 10px; top: 8px; z-index: 30; color: var(--muted); font-size: 12px; pointer-events: none; }
+    .entity { position: absolute; transform: translate(-50%, -50%); border: 0; color: white; display: grid; place-items: center; }
+    .player { width: 38px; height: 38px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 0 5px rgba(121,182,139,.15); z-index: 10; pointer-events: none; }
+    .player::after { content: "▲"; color: #142019; font-size: 13px; transform: rotate(var(--facing)); }
+    .enemy { width: 43px; height: 43px; border-radius: 12px; background: #7b4a45; cursor: pointer; z-index: 8; }
+    .enemy:hover { outline: 2px solid #f1ddd7; }
+    .enemy.selected { outline: 3px solid var(--accent); box-shadow: 0 0 0 7px rgba(214,168,75,.13); }
+    .enemy.dead { opacity: .2; filter: grayscale(1); pointer-events: none; }
+    .enemy-label { position: absolute; top: 48px; white-space: nowrap; font-size: 11px; color: #f1ddd7; pointer-events: none; }
+    .projectile { width: 11px; height: 11px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0 5px rgba(115,169,216,.15); z-index: 15; pointer-events: none; }
+    .ground-marker { width: 78px; height: 78px; border: 2px dashed var(--accent); border-radius: 50%; background: rgba(214,168,75,.12); z-index: 4; pointer-events: none; }
+    .range { position: absolute; width: 160px; height: 160px; transform: translate(-50%, -50%); border: 1px solid rgba(255,255,255,.12); border-radius: 50%; z-index: 2; pointer-events: none; }
+
+    .controls { padding: 14px; border-top: 1px solid var(--line); }
+    .control-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 9px; }
+    .control-row:last-child { margin-bottom: 0; }
+    .btn {
+      border: 1px solid #48564c;
+      border-radius: 8px;
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 8px 10px;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: #839286; }
+    .btn.primary { background: #6b5425; border-color: var(--accent); }
+    .btn.danger { border-color: #91524d; color: #f0b0aa; }
+    .btn.active { outline: 2px solid var(--accent); }
+    .btn:disabled { opacity: .4; cursor: not-allowed; }
+    .key { color: var(--muted); font-size: 11px; margin-left: 4px; }
+
+    .state { padding: 14px; }
+    .state-grid { display: grid; grid-template-columns: 130px 1fr; gap: 7px 10px; margin: 0; }
+    .state-grid dt { color: var(--muted); }
+    .state-grid dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+    .state-grid .good { color: #9ad4a8; }
+    .state-grid .warn { color: #f0c66c; }
+    .state-grid .bad { color: #ed9189; }
+    .rule-card { margin-top: 13px; border: 1px solid var(--line); background: #141b16; border-radius: 8px; padding: 10px; }
+    .rule-card strong { color: var(--accent); }
+    .log { margin: 10px 0 0; padding-left: 21px; max-height: 184px; overflow: auto; color: var(--muted); font-size: 12px; }
+    .log li:first-child { color: var(--text); }
+
+    .walkthroughs { margin-top: 16px; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; padding: 12px 12px 0; }
+    .tab { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); padding: 8px 10px; cursor: pointer; }
+    .tab.active { color: var(--text); border-color: var(--accent); }
+    .scenario { padding: 14px; }
+    .scenario h3 { margin: 0 0 5px; }
+    .scenario p { margin: 0 0 12px; color: var(--muted); }
+    .steps { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .step-status { color: var(--muted); font-size: 12px; }
+    .verdict { margin-top: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #171e19; }
+    .verdict h2 { margin: 0 0 6px; font-size: 17px; }
+    .verdict ul { margin: 6px 0 0 18px; padding: 0; color: var(--muted); }
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } #arena { min-height: 330px; } }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div class="eyebrow">Throwaway prototype — do not ship</div>
+    <h1>Phase 0 combat interaction contract</h1>
+    <p class="intro">This demo asks whether mouse-first, target-assisted combat can preserve immediate WASD control while still making melee approach, selected skills, ground placement, and cast interruption predictable during dense pack clearing.</p>
+    <div class="hypothesis"><strong>Starting hypothesis:</strong> left-click always performs melee; right-click casts the currently selected skill, and holding it repeats that skill; manual movement always wins; selection survives movement; out-of-range targeted attacks may auto-approach; hard casts stop only for explicit cancel, manual movement, crowd control, or invalidated requirements—not ordinary damage.</div>
+
+    <section class="layout">
+      <div class="panel">
+        <div class="panel-title">
+          <h2>Free-play arena</h2>
+          <label class="small"><input id="live-toggle" type="checkbox" checked> Live simulation</label>
+        </div>
+        <div id="arena" aria-label="Combat interaction arena">
+          <div class="arena-note">Left-click: melee. Hold right-click: repeat selected skill. Choose Bolt or Ground Burst below.</div>
+          <div id="range" class="range"></div>
+          <div id="player" class="entity player"></div>
+          <button id="enemy-a" class="entity enemy" type="button"><span>A</span><span class="enemy-label">Briar Hound</span></button>
+          <button id="enemy-b" class="entity enemy" type="button"><span>B</span><span class="enemy-label">Ash Crawler</span></button>
+          <div id="actors"></div>
+        </div>
+        <div class="controls">
+          <div class="control-row">
+            <span class="small">Right-click skill:</span>
+            <button class="btn primary" data-action="select-bolt">Homing bolt <span class="key">1</span></button>
+            <button class="btn" data-action="select-ground">Ground burst <span class="key">2</span></button>
+            <button class="btn" data-action="cancel">Cancel current intent <span class="key">Esc</span></button>
+          </div>
+          <div class="control-row">
+            <button class="btn" data-action="north">Nudge north <span class="key">W</span></button>
+            <button class="btn" data-action="west">Nudge west <span class="key">A</span></button>
+            <button class="btn" data-action="south">Nudge south <span class="key">S</span></button>
+            <button class="btn" data-action="east">Nudge east <span class="key">D</span></button>
+            <button class="btn" data-action="advance">Advance 0.5s</button>
+          </div>
+          <div class="control-row">
+            <button class="btn" data-action="damage">Take ordinary damage</button>
+            <button class="btn danger" data-action="stun">Apply crowd control</button>
+            <button class="btn danger" data-action="kill">Kill selected target</button>
+            <button class="btn" data-action="move-target">Move selected target</button>
+            <button class="btn" data-action="reset">Reset arena</button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <div class="panel-title"><h2>Full interaction state</h2><span id="clock" class="small"></span></div>
+        <div class="state">
+          <dl id="state-grid" class="state-grid"></dl>
+          <div class="rule-card"><strong>Control law</strong><br><span id="control-law"></span></div>
+          <ol id="event-log" class="log"></ol>
+        </div>
+      </aside>
+    </section>
+
+    <section class="panel walkthroughs">
+      <div class="panel-title"><h2>Guided edge cases</h2><span class="small">Each tab resets to a known state</span></div>
+      <div id="tabs" class="tabs"></div>
+      <div class="scenario">
+        <h3 id="scenario-title"></h3>
+        <p id="scenario-copy"></p>
+        <div class="steps">
+          <button id="scenario-next" class="btn primary" type="button"></button>
+          <button id="scenario-restart" class="btn" type="button">Restart scenario</button>
+          <span id="step-status" class="step-status"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="verdict">
+      <h2>What Phase 0 would prove if this contract feels right</h2>
+      <ul>
+        <li>Players can keep direct control while rapidly acquiring and clearing targets.</li>
+        <li>Auto-approach reduces range friction without stealing control from WASD.</li>
+        <li>Instant and deliberate actions have visibly different movement and interruption rules.</li>
+        <li>Target-assisted projectiles remain predictable: they track one target and never retarget.</li>
+        <li>Ground placement is deliberate and never silently walks the character into danger.</li>
+      </ul>
+    </section>
+  </main>
+
+  <script>
+    const CombatContract = (() => {
+      const CONFIG = Object.freeze({ width: 800, height: 450, moveSpeed: 190, approachSpeed: 155, meleeRange: 80, boltRange: 360, boltSpeed: 310, groundRange: 290, groundCastSeconds: 0.8 });
+      const clone = value => JSON.parse(JSON.stringify(value));
+      const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+      const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+      const normalize = vector => {
+        const length = Math.hypot(vector.x, vector.y);
+        return length ? { x: vector.x / length, y: vector.y / length } : { x: 0, y: 0 };
+      };
+      const enemyById = (state, id) => state.enemies.find(enemy => enemy.id === id);
+      const selectedEnemy = state => enemyById(state, state.selectedId);
+      const log = (state, message) => {
+        state.lastChange = message;
+        state.events.unshift(`${state.time.toFixed(1)}s — ${message}`);
+        state.events = state.events.slice(0, 14);
+      };
+
+      function initialState() {
+        return {
+          time: 0,
+          player: { x: 165, y: 225, facing: 0, manualMove: { x: 0, y: 0 }, stunnedFor: 0 },
+          enemies: [
+            { id: "A", name: "Briar Hound", x: 455, y: 145, alive: true },
+            { id: "B", name: "Ash Crawler", x: 630, y: 315, alive: true }
+          ],
+          selectedId: null,
+          selectedSkill: "bolt",
+          autoApproach: null,
+          groundAim: false,
+          cast: null,
+          groundResult: null,
+          projectiles: [],
+          nextProjectileId: 1,
+          lastChange: "Arena ready. Select a target or begin a ground cast.",
+          events: ["0.0s — Arena reset"]
+        };
+      }
+
+      function interruptCast(state, reason) {
+        if (!state.cast) return;
+        const name = state.cast.label;
+        state.cast = null;
+        log(state, `${name} interrupted: ${reason}.`);
+      }
+
+      function cancelApproach(state, reason) {
+        if (!state.autoApproach) return;
+        state.autoApproach = null;
+        log(state, `Auto-approach cancelled: ${reason}. Selection is preserved.`);
+      }
+
+      function fireBolt(state, target) {
+        const id = state.nextProjectileId++;
+        state.projectiles.push({ id, x: state.player.x, y: state.player.y, targetId: target.id });
+        state.player.facing = Math.atan2(target.y - state.player.y, target.x - state.player.x);
+        log(state, `Homing bolt ${id} launched at ${target.name}; manual movement continues.`);
+      }
+
+      function landMelee(state, target) {
+        state.player.facing = Math.atan2(target.y - state.player.y, target.x - state.player.x);
+        log(state, `Melee attack landed on ${target.name}; movement was not locked.`);
+      }
+
+      function requestTargetedAction(state, kind) {
+        const target = selectedEnemy(state);
+        if (!target || !target.alive) {
+          log(state, "Targeted action rejected: select a living target first.");
+          return;
+        }
+        if (state.player.stunnedFor > 0) {
+          log(state, "Action rejected while crowd-controlled.");
+          return;
+        }
+        state.groundAim = false;
+        interruptCast(state, "a new combat action was requested");
+        const range = kind === "melee" ? CONFIG.meleeRange : CONFIG.boltRange;
+        if (distance(state.player, target) <= range) {
+          kind === "melee" ? landMelee(state, target) : fireBolt(state, target);
+          return;
+        }
+        state.autoApproach = { targetId: target.id, pending: kind, range };
+        log(state, `${kind === "melee" ? "Melee attack" : "Homing bolt"} queued; auto-approaching ${target.name} until in range.`);
+      }
+
+      function tick(state, seconds) {
+        const dt = clamp(seconds, 0, 0.25);
+        state.time += dt;
+        state.player.stunnedFor = Math.max(0, state.player.stunnedFor - dt);
+        const manual = normalize(state.player.manualMove);
+        if (manual.x || manual.y) {
+          state.player.x = clamp(state.player.x + manual.x * CONFIG.moveSpeed * dt, 20, CONFIG.width - 20);
+          state.player.y = clamp(state.player.y + manual.y * CONFIG.moveSpeed * dt, 20, CONFIG.height - 20);
+          state.player.facing = Math.atan2(manual.y, manual.x);
+        } else if (state.autoApproach && state.player.stunnedFor <= 0) {
+          const target = enemyById(state, state.autoApproach.targetId);
+          if (!target || !target.alive) {
+            state.autoApproach = null;
+            log(state, "Auto-approach ended because its target became invalid.");
+          } else {
+            const gap = distance(state.player, target);
+            if (gap <= state.autoApproach.range) {
+              const pending = state.autoApproach.pending;
+              state.autoApproach = null;
+              pending === "melee" ? landMelee(state, target) : fireBolt(state, target);
+            } else {
+              const direction = normalize({ x: target.x - state.player.x, y: target.y - state.player.y });
+              state.player.x += direction.x * CONFIG.approachSpeed * dt;
+              state.player.y += direction.y * CONFIG.approachSpeed * dt;
+              state.player.facing = Math.atan2(direction.y, direction.x);
+            }
+          }
+        }
+
+        if (state.cast) {
+          state.cast.remaining -= dt;
+          if (state.cast.remaining <= 0) {
+            const point = state.cast.point;
+            state.groundResult = { x: point.x, y: point.y, remaining: 1.25 };
+            state.cast = null;
+            log(state, "Ground burst completed at the locked placement point.");
+          }
+        }
+        if (state.groundResult) {
+          state.groundResult.remaining -= dt;
+          if (state.groundResult.remaining <= 0) state.groundResult = null;
+        }
+
+        const survivors = [];
+        for (const projectile of state.projectiles) {
+          const target = enemyById(state, projectile.targetId);
+          if (!target || !target.alive) {
+            log(state, `Homing bolt ${projectile.id} expired; it did not retarget.`);
+            continue;
+          }
+          const gap = distance(projectile, target);
+          const step = CONFIG.boltSpeed * dt;
+          if (gap <= Math.max(step, 14)) {
+            log(state, `Homing bolt ${projectile.id} hit ${target.name}.`);
+            continue;
+          }
+          const direction = normalize({ x: target.x - projectile.x, y: target.y - projectile.y });
+          projectile.x += direction.x * step;
+          projectile.y += direction.y * step;
+          survivors.push(projectile);
+        }
+        state.projectiles = survivors;
+      }
+
+      function reduce(previous, action) {
+        if (action.type === "RESET") return initialState();
+        const state = clone(previous);
+        switch (action.type) {
+          case "SELECT": {
+            const target = enemyById(state, action.id);
+            if (!target || !target.alive) break;
+            if (state.autoApproach && state.autoApproach.targetId !== target.id) cancelApproach(state, "the player selected another target");
+            state.selectedId = target.id;
+            log(state, `${target.name} selected.`);
+            break;
+          }
+          case "SELECT_SKILL":
+            state.selectedSkill = action.skill;
+            state.groundAim = false;
+            log(state, `${action.skill === "bolt" ? "Homing bolt" : "Ground burst"} selected for right-click.`);
+            break;
+          case "CLEAR_SELECTION":
+            state.selectedId = null;
+            cancelApproach(state, "selection was cleared");
+            log(state, "Selection cleared.");
+            break;
+          case "SET_MOVE": {
+            const started = action.x !== 0 || action.y !== 0;
+            state.player.manualMove = { x: action.x, y: action.y };
+            if (started) {
+              cancelApproach(state, "manual WASD input took priority");
+              interruptCast(state, "manual movement");
+            }
+            break;
+          }
+          case "BASIC":
+            requestTargetedAction(state, "melee");
+            break;
+          case "BOLT":
+            requestTargetedAction(state, "bolt");
+            break;
+          case "BEGIN_GROUND_AIM":
+            if (state.player.stunnedFor > 0) { log(state, "Ground aim rejected while crowd-controlled."); break; }
+            state.groundAim = true;
+            state.autoApproach = null;
+            interruptCast(state, "ground placement started");
+            log(state, "Ground placement active; click empty ground or cancel.");
+            break;
+          case "PLACE_GROUND": {
+            if (!state.groundAim) break;
+            const point = { x: action.x, y: action.y };
+            if (distance(state.player, point) > CONFIG.groundRange) {
+              log(state, "Ground placement rejected as out of range; no auto-approach occurred.");
+              break;
+            }
+            state.groundAim = false;
+            state.cast = { label: "Ground burst", remaining: CONFIG.groundCastSeconds, point };
+            log(state, "Ground point locked; 0.8s hard cast started.");
+            break;
+          }
+          case "CANCEL":
+            state.groundAim = false;
+            cancelApproach(state, "explicit cancel");
+            interruptCast(state, "explicit cancel");
+            log(state, "Current intent cancelled; selection remains.");
+            break;
+          case "TAKE_DAMAGE":
+            log(state, state.cast ? "Ordinary damage taken; hard cast continues." : "Ordinary damage taken; no action was interrupted.");
+            break;
+          case "STUN":
+            state.player.stunnedFor = 1.2;
+            state.player.manualMove = { x: 0, y: 0 };
+            cancelApproach(state, "crowd control");
+            interruptCast(state, "crowd control");
+            log(state, "Crowd control applied for 1.2s.");
+            break;
+          case "KILL_SELECTED": {
+            const target = selectedEnemy(state);
+            if (!target) { log(state, "No selected target to invalidate."); break; }
+            target.alive = false;
+            state.selectedId = null;
+            if (state.autoApproach?.targetId === target.id) state.autoApproach = null;
+            log(state, `${target.name} became invalid; selection and approach were cleared.`);
+            break;
+          }
+          case "MOVE_SELECTED": {
+            const target = selectedEnemy(state);
+            if (!target) { log(state, "Select a living target before moving it."); break; }
+            target.x = clamp(target.x + 85, 40, CONFIG.width - 40);
+            target.y = clamp(target.y + (target.y < 225 ? 90 : -90), 40, CONFIG.height - 40);
+            log(state, `${target.name} moved; any homing projectile keeps tracking only it.`);
+            break;
+          }
+          case "TICK":
+            tick(state, action.seconds);
+            break;
+        }
+        return state;
+      }
+
+      return Object.freeze({ CONFIG, initialState, reduce });
+    })();
+
+    let state = CombatContract.initialState();
+    let live = true;
+    let lastFrame = performance.now();
+    const pressed = new Set();
+    const arena = document.querySelector("#arena");
+    const player = document.querySelector("#player");
+    const range = document.querySelector("#range");
+    const enemyEls = { A: document.querySelector("#enemy-a"), B: document.querySelector("#enemy-b") };
+    const actors = document.querySelector("#actors");
+    const stateGrid = document.querySelector("#state-grid");
+    const eventLog = document.querySelector("#event-log");
+    const controlLaw = document.querySelector("#control-law");
+    const clock = document.querySelector("#clock");
+
+    const scenarios = [
+      {
+        name: "Manual movement wins",
+        copy: "Queue a melee attack outside range, watch auto-approach begin, then override it. Selection should survive while the queued attack disappears.",
+        steps: [
+          ["Left-click Briar Hound", [{ type: "SELECT", id: "A" }, { type: "BASIC" }]],
+          ["Advance approach", [{ type: "TICK", seconds: .25 }, { type: "TICK", seconds: .25 }]],
+          ["Override with WASD", [{ type: "SET_MOVE", x: 0, y: 1 }, { type: "TICK", seconds: .25 }, { type: "SET_MOVE", x: 0, y: 0 }]]
+        ]
+      },
+      {
+        name: "Instant attack while moving",
+        copy: "Manual movement should continue through a target-assisted instant projectile. The bolt follows its original target while the player keeps control.",
+        steps: [
+          ["Select homing bolt", { type: "SELECT_SKILL", skill: "bolt" }],
+          ["Start moving north", { type: "SET_MOVE", x: 0, y: -1 }],
+          ["Right-click Briar Hound", [{ type: "SELECT", id: "A" }, { type: "BOLT" }]],
+          ["Advance while moving", [{ type: "TICK", seconds: .25 }, { type: "TICK", seconds: .25 }]],
+          ["Stop moving", { type: "SET_MOVE", x: 0, y: 0 }]
+        ]
+      },
+      {
+        name: "Ground cast interruption",
+        copy: "Ordinary damage should not cancel a deliberate ground cast, but manual movement should. Ground placement never auto-walks when out of range.",
+        steps: [
+          ["Select ground burst", { type: "SELECT_SKILL", skill: "ground" }],
+          ["Right-click a nearby point", [{ type: "BEGIN_GROUND_AIM" }, { type: "PLACE_GROUND", x: 320, y: 245 }]],
+          ["Take ordinary damage", { type: "TAKE_DAMAGE" }],
+          ["Advance cast", [{ type: "TICK", seconds: .15 }, { type: "TICK", seconds: .15 }]],
+          ["Move to interrupt", { type: "SET_MOVE", x: 1, y: 0 }]
+        ]
+      },
+      {
+        name: "No projectile retarget",
+        copy: "A homing projectile follows one valid target. If that target dies, the projectile expires rather than snapping to another enemy.",
+        steps: [
+          ["Select homing bolt", { type: "SELECT_SKILL", skill: "bolt" }],
+          ["Right-click Briar Hound", [{ type: "SELECT", id: "A" }, { type: "BOLT" }]],
+          ["Move the target", { type: "MOVE_SELECTED" }],
+          ["Invalidate the target", { type: "KILL_SELECTED" }],
+          ["Advance projectile", { type: "TICK", seconds: .25 }]
+        ]
+      },
+      {
+        name: "Explicit interruption",
+        copy: "Dense packs deal frequent ordinary damage, so damage does not interrupt by default. Crowd control remains an explicit interrupt.",
+        steps: [
+          ["Select ground burst", { type: "SELECT_SKILL", skill: "ground" }],
+          ["Right-click a nearby point", [{ type: "BEGIN_GROUND_AIM" }, { type: "PLACE_GROUND", x: 315, y: 190 }]],
+          ["Take ordinary damage", { type: "TAKE_DAMAGE" }],
+          ["Apply crowd control", { type: "STUN" }]
+        ]
+      }
+    ];
+    let scenarioIndex = 0;
+    let stepIndex = 0;
+
+    function dispatch(action) {
+      const actions = Array.isArray(action) ? action : [action];
+      for (const item of actions) state = CombatContract.reduce(state, item);
+      render();
+    }
+
+    function movementVector() {
+      return {
+        x: (pressed.has("d") ? 1 : 0) - (pressed.has("a") ? 1 : 0),
+        y: (pressed.has("s") ? 1 : 0) - (pressed.has("w") ? 1 : 0)
+      };
+    }
+
+    function describeMovement() {
+      const move = state.player.manualMove;
+      if (move.x || move.y) return "Manual WASD (highest priority)";
+      if (state.autoApproach) return `Auto-approach → ${state.autoApproach.targetId} (${state.autoApproach.pending} queued)`;
+      return "Stationary";
+    }
+    function describeAction() {
+      if (state.player.stunnedFor > 0) return `Crowd-controlled (${state.player.stunnedFor.toFixed(1)}s)`;
+      if (state.cast) return `${state.cast.label} hard cast (${Math.max(0, state.cast.remaining).toFixed(1)}s)`;
+      if (state.groundAim) return "Choosing a ground point";
+      if (state.autoApproach) return `${state.autoApproach.pending} waiting for range`;
+      return "Ready";
+    }
+
+    function place(element, x, y) {
+      element.style.left = `${x / CombatContract.CONFIG.width * 100}%`;
+      element.style.top = `${y / CombatContract.CONFIG.height * 100}%`;
+    }
+
+    function render() {
+      place(player, state.player.x, state.player.y);
+      player.style.setProperty("--facing", `${state.player.facing + Math.PI / 2}rad`);
+      place(range, state.player.x, state.player.y);
+      for (const enemy of state.enemies) {
+        const element = enemyEls[enemy.id];
+        place(element, enemy.x, enemy.y);
+        element.classList.toggle("selected", state.selectedId === enemy.id);
+        element.classList.toggle("dead", !enemy.alive);
+      }
+      actors.replaceChildren();
+      for (const projectile of state.projectiles) {
+        const element = document.createElement("div");
+        element.className = "entity projectile";
+        element.title = `Bolt ${projectile.id}`;
+        place(element, projectile.x, projectile.y);
+        actors.append(element);
+      }
+      if (state.cast || state.groundResult) {
+        const point = state.cast?.point || state.groundResult;
+        const element = document.createElement("div");
+        element.className = "entity ground-marker";
+        place(element, point.x, point.y);
+        actors.append(element);
+      }
+
+      const selected = state.enemies.find(enemy => enemy.id === state.selectedId);
+      const rows = [
+        ["Selected target", selected ? `${selected.name} (${selected.id})` : "None"],
+        ["Right-click skill", `${state.selectedSkill === "bolt" ? "Homing bolt" : "Ground burst"} (hold to repeat)`],
+        ["Movement", describeMovement()],
+        ["Current action", describeAction()],
+        ["Ground placement", state.groundAim ? "Active — empty-ground click expected" : "Inactive"],
+        ["Projectiles", state.projectiles.length ? state.projectiles.map(p => `Bolt ${p.id}→${p.targetId}`).join(", ") : "None"],
+        ["Player position", `${Math.round(state.player.x)}, ${Math.round(state.player.y)}`],
+        ["Last change", state.lastChange]
+      ];
+      stateGrid.innerHTML = rows.map(([label, value], index) => `<dt>${label}</dt><dd class="${index === 6 ? "warn" : ""}">${value}</dd>`).join("");
+      controlLaw.textContent = "Left-click = melee; hold right-click = repeated selected skill. Manual movement > crowd-control lock > deliberate hard cast > auto-approach > idle. Selection is independent and normally survives cancellation.";
+      eventLog.innerHTML = state.events.map(item => `<li>${item}</li>`).join("");
+      clock.textContent = `${state.time.toFixed(1)}s · ${live ? "live" : "manual time"}`;
+      document.querySelector('[data-action="select-bolt"]').classList.toggle("active", state.selectedSkill === "bolt");
+      document.querySelector('[data-action="select-ground"]').classList.toggle("active", state.selectedSkill === "ground");
+      renderScenario();
+    }
+
+    function resetScenario(index = scenarioIndex) {
+      scenarioIndex = index;
+      stepIndex = 0;
+      pressed.clear();
+      live = false;
+      document.querySelector("#live-toggle").checked = false;
+      state = CombatContract.initialState();
+      renderTabs();
+      render();
+    }
+    function renderTabs() {
+      document.querySelector("#tabs").innerHTML = scenarios.map((scenario, index) => `<button class="tab ${index === scenarioIndex ? "active" : ""}" data-tab="${index}" type="button">${scenario.name}</button>`).join("");
+    }
+    function renderScenario() {
+      const scenario = scenarios[scenarioIndex];
+      document.querySelector("#scenario-title").textContent = scenario.name;
+      document.querySelector("#scenario-copy").textContent = scenario.copy;
+      const next = document.querySelector("#scenario-next");
+      if (stepIndex >= scenario.steps.length) {
+        next.textContent = "Scenario complete";
+        next.disabled = true;
+      } else {
+        next.textContent = scenario.steps[stepIndex][0];
+        next.disabled = false;
+      }
+      document.querySelector("#step-status").textContent = `Step ${Math.min(stepIndex + 1, scenario.steps.length)} of ${scenario.steps.length}`;
+    }
+
+    function arenaPoint(event) {
+      const rect = arena.getBoundingClientRect();
+      return { x: (event.clientX - rect.left) / rect.width * CombatContract.CONFIG.width, y: (event.clientY - rect.top) / rect.height * CombatContract.CONFIG.height };
+    }
+    function castSelectedSkill(point, targetId = null) {
+      if (state.selectedSkill === "bolt") {
+        const actions = targetId ? [{ type: "SELECT", id: targetId }, { type: "BOLT" }] : [{ type: "BOLT" }];
+        dispatch(actions);
+      } else if (!state.cast && !state.groundAim) {
+        dispatch([{ type: "BEGIN_GROUND_AIM" }, { type: "PLACE_GROUND", ...point }]);
+      }
+    }
+    let rightClickHold = null;
+    function stopRightClickHold() {
+      if (!rightClickHold) return;
+      window.clearInterval(rightClickHold.timer);
+      rightClickHold = null;
+    }
+    function beginRightClickHold(event) {
+      const enemy = event.target.closest(".enemy");
+      const targetId = enemy?.id.replace("enemy-", "").toUpperCase() || null;
+      const point = arenaPoint(event);
+      stopRightClickHold();
+      rightClickHold = { point, targetId, timer: null };
+      const repeat = () => {
+        if (!rightClickHold) return;
+        castSelectedSkill(rightClickHold.point, rightClickHold.targetId);
+      };
+      repeat();
+      rightClickHold.timer = window.setInterval(repeat, 180);
+    }
+    arena.addEventListener("click", event => {
+      if (event.target.closest(".enemy")) return;
+      dispatch({ type: "CLEAR_SELECTION" });
+    });
+    arena.addEventListener("pointerdown", event => {
+      if (event.button !== 2) return;
+      event.preventDefault();
+      beginRightClickHold(event);
+    });
+    arena.addEventListener("contextmenu", event => event.preventDefault());
+    window.addEventListener("pointerup", event => { if (event.button === 2) stopRightClickHold(); });
+    window.addEventListener("blur", stopRightClickHold);
+    Object.entries(enemyEls).forEach(([id, element]) => {
+      element.addEventListener("click", event => { event.stopPropagation(); dispatch([{ type: "SELECT", id }, { type: "BASIC" }]); });
+    });
+    document.querySelector(".controls").addEventListener("click", event => {
+      const action = event.target.closest("button")?.dataset.action;
+      const actions = {
+        "select-bolt": { type: "SELECT_SKILL", skill: "bolt" }, "select-ground": { type: "SELECT_SKILL", skill: "ground" }, cancel: { type: "CANCEL" },
+        north: [{ type: "SET_MOVE", x: 0, y: -1 }, { type: "TICK", seconds: .25 }, { type: "SET_MOVE", x: 0, y: 0 }],
+        south: [{ type: "SET_MOVE", x: 0, y: 1 }, { type: "TICK", seconds: .25 }, { type: "SET_MOVE", x: 0, y: 0 }],
+        west: [{ type: "SET_MOVE", x: -1, y: 0 }, { type: "TICK", seconds: .25 }, { type: "SET_MOVE", x: 0, y: 0 }],
+        east: [{ type: "SET_MOVE", x: 1, y: 0 }, { type: "TICK", seconds: .25 }, { type: "SET_MOVE", x: 0, y: 0 }],
+        advance: [{ type: "TICK", seconds: .25 }, { type: "TICK", seconds: .25 }], damage: { type: "TAKE_DAMAGE" }, stun: { type: "STUN" },
+        kill: { type: "KILL_SELECTED" }, "move-target": { type: "MOVE_SELECTED" }, reset: { type: "RESET" }
+      };
+      if (actions[action]) dispatch(actions[action]);
+    });
+    document.querySelector("#live-toggle").addEventListener("change", event => { live = event.target.checked; lastFrame = performance.now(); render(); });
+    document.querySelector("#tabs").addEventListener("click", event => { const tab = event.target.closest("[data-tab]"); if (tab) resetScenario(Number(tab.dataset.tab)); });
+    document.querySelector("#scenario-next").addEventListener("click", () => {
+      const step = scenarios[scenarioIndex].steps[stepIndex];
+      if (!step) return;
+      dispatch(step[1]);
+      stepIndex += 1;
+      renderScenario();
+    });
+    document.querySelector("#scenario-restart").addEventListener("click", () => resetScenario());
+
+    window.addEventListener("keydown", event => {
+      const key = event.key.toLowerCase();
+      if (["w","a","s","d"].includes(key)) {
+        event.preventDefault(); pressed.add(key); dispatch({ type: "SET_MOVE", ...movementVector() });
+      } else if (key === "1") dispatch({ type: "SELECT_SKILL", skill: "bolt" });
+      else if (key === "2") dispatch({ type: "SELECT_SKILL", skill: "ground" });
+      else if (key === "escape") dispatch({ type: "CANCEL" });
+    });
+    window.addEventListener("keyup", event => {
+      const key = event.key.toLowerCase();
+      if (["w","a","s","d"].includes(key)) { pressed.delete(key); dispatch({ type: "SET_MOVE", ...movementVector() }); }
+    });
+
+    function frame(now) {
+      const seconds = Math.min((now - lastFrame) / 1000, .05);
+      lastFrame = now;
+      if (live) dispatch({ type: "TICK", seconds });
+      requestAnimationFrame(frame);
+    }
+    renderTabs();
+    render();
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
