@@ -1,0 +1,842 @@
+<!doctype html>
+<!-- Three variants of the nine-band world layout, switchable via ?variant=, in a standalone throwaway prototype. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PROTOTYPE — Nine-band MVP map layouts</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090d12;
+      --panel: #111821;
+      --panel-2: #17212c;
+      --line: #293748;
+      --text: #edf3f8;
+      --muted: #9eabba;
+      --gold: #e1b96d;
+      --good: #72c58c;
+      --warn: #e4a85e;
+      --bad: #e87979;
+      --hub: #d9f0ff;
+      --route: #91a7bb;
+      --open: #7cc99a;
+      --confined: #d69a65;
+      --spawn: #e8f1f8;
+      --boss: #dc6b73;
+      --safe: #76b7e5;
+      --shadow: 0 20px 55px rgba(0, 0, 0, .34);
+    }
+
+    * { box-sizing: border-box; }
+    html { min-height: 100%; background: var(--bg); }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 8% -10%, rgba(93, 138, 99, .19), transparent 34%),
+        radial-gradient(circle at 90% 0%, rgba(176, 82, 49, .14), transparent 35%),
+        var(--bg);
+      color: var(--text);
+      font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    button { font: inherit; color: inherit; }
+    button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+    .page { width: min(1600px, 100%); margin: 0 auto; padding: 22px 22px 110px; }
+    .prototype-flag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border: 1px solid #7d612d;
+      border-radius: 999px;
+      background: #261e10;
+      color: #f5d79d;
+      font-size: 11px;
+      font-weight: 850;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    h1 { margin: 8px 0 5px; font-size: clamp(30px, 4vw, 52px); line-height: 1.02; }
+    h2, h3, p { margin-top: 0; }
+    .lead { max-width: 1060px; margin-bottom: 16px; color: var(--muted); font-size: 16px; }
+    .variant-intro {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 16px;
+      align-items: start;
+      margin: 15px 0;
+      padding: 15px 17px;
+      border-left: 4px solid var(--gold);
+      border-radius: 0 10px 10px 0;
+      background: rgba(225, 185, 109, .07);
+    }
+    .variant-intro h2 { margin-bottom: 4px; font-size: 21px; }
+    .variant-intro p { margin: 0; color: #c0cad4; }
+    .score {
+      min-width: 110px;
+      padding: 9px 12px;
+      border: 1px solid #6c5730;
+      border-radius: 9px;
+      background: #19170f;
+      text-align: center;
+    }
+    .score strong { display: block; color: var(--gold); font-size: 20px; }
+    .score span { color: var(--muted); font-size: 11px; }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: rgba(17, 24, 33, .86);
+    }
+    .toolbar-label { margin-right: 3px; color: var(--muted); font-size: 12px; font-weight: 750; text-transform: uppercase; letter-spacing: .08em; }
+    .toggle {
+      padding: 7px 10px;
+      border: 1px solid #38485a;
+      border-radius: 8px;
+      background: #121b24;
+      cursor: pointer;
+    }
+    .toggle[aria-pressed="true"] { border-color: var(--gold); background: #4a3a1d; }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 13px;
+      margin-left: auto;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 330px;
+      gap: 14px;
+      align-items: start;
+    }
+    .atlas {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .map-card, .side-card {
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+    .map-head {
+      display: flex;
+      align-items: start;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 13px;
+      border-bottom: 1px solid var(--line);
+    }
+    .map-head h3 { margin: 0; font-size: 17px; }
+    .map-head p { margin: 2px 0 0; color: var(--muted); font-size: 11px; }
+    .count-pill {
+      flex: none;
+      padding: 3px 7px;
+      border: 1px solid #3b4d60;
+      border-radius: 999px;
+      color: #c8d3df;
+      font-size: 10px;
+    }
+    .map-canvas {
+      position: relative;
+      min-height: 350px;
+      background: #0d131a;
+    }
+    .map-canvas svg { display: block; width: 100%; height: 350px; }
+    .band-shape { stroke-width: 1.5; opacity: .74; }
+    .band-label { fill: #e8eef4; font-size: 10px; font-weight: 760; text-anchor: middle; pointer-events: none; }
+    .band-sub { fill: #b8c4d0; font-size: 7.6px; text-anchor: middle; pointer-events: none; }
+    .route {
+      fill: none;
+      stroke: var(--route);
+      stroke-width: 3;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      opacity: .76;
+    }
+    .route.alt { stroke-dasharray: 7 5; stroke-width: 2.2; opacity: .58; }
+    .route.hidden-layer { opacity: 0; }
+    .safe-boundary { fill: rgba(118, 183, 229, .18); stroke: var(--safe); stroke-width: 2; stroke-dasharray: 4 3; }
+    .hub-core { fill: var(--hub); stroke: #3c7696; stroke-width: 2.2; }
+    .hub-label { fill: #081018; font-size: 7.5px; font-weight: 900; text-anchor: middle; pointer-events: none; }
+    .travel-ring { fill: none; stroke: #d7c180; stroke-width: 1.5; stroke-dasharray: 4 5; opacity: .58; }
+    .hotspot { cursor: pointer; transition: opacity .16s, transform .16s; transform-box: fill-box; transform-origin: center; }
+    .hotspot:hover, .hotspot.selected { transform: scale(1.13); }
+    .hotspot .hotspot-body { stroke: #101820; stroke-width: 2; }
+    .hotspot.open .hotspot-body { fill: var(--open); }
+    .hotspot.confined .hotspot-body { fill: var(--confined); }
+    .spawn { fill: var(--spawn); stroke: #34495b; stroke-width: 1; pointer-events: none; }
+    .boss-territory { cursor: pointer; }
+    .boss-territory circle:first-child { fill: rgba(220, 107, 115, .22); stroke: var(--boss); stroke-width: 2; stroke-dasharray: 4 3; }
+    .boss-territory circle:last-child { fill: var(--boss); stroke: #541e24; stroke-width: 1.5; }
+    .boss-territory:hover circle:first-child, .boss-territory.selected circle:first-child { fill: rgba(220, 107, 115, .42); }
+    .boss-mark { fill: #fff; font-size: 8px; font-weight: 950; text-anchor: middle; pointer-events: none; }
+    .layer-off-hotspots .hotspot, .layer-off-hotspots .spawn { opacity: .1; pointer-events: none; }
+    .layer-off-bosses .boss-territory { opacity: .09; pointer-events: none; }
+    .layer-off-routes .route { opacity: .05; }
+    .layer-off-travel .travel-ring { opacity: 0; }
+    .map-footer {
+      min-height: 54px;
+      padding: 9px 12px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .sidebar { display: grid; gap: 12px; position: sticky; top: 12px; }
+    .side-head { padding: 11px 13px; border-bottom: 1px solid var(--line); }
+    .side-head h3 { margin: 0; font-size: 14px; }
+    .side-body { padding: 12px 13px; }
+    .inspect-empty { color: var(--muted); }
+    .inspect-title { margin-bottom: 3px; font-size: 18px; }
+    .inspect-meta { color: var(--gold); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; font-weight: 800; }
+    .inspect-list { margin: 10px 0 0; padding-left: 18px; color: #bec9d4; }
+    .inspect-list li { margin: 5px 0; }
+    .checks { display: grid; gap: 8px; }
+    .check-row {
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      gap: 5px;
+      align-items: center;
+      padding: 7px 0;
+      border-bottom: 1px solid #22303d;
+    }
+    .check-row:last-child { border-bottom: 0; }
+    .check-label { color: #c5d0da; font-size: 12px; }
+    .mini {
+      width: 31px;
+      height: 27px;
+      border: 1px solid #3b4b5c;
+      border-radius: 7px;
+      background: #101820;
+      cursor: pointer;
+      font-weight: 850;
+    }
+    .mini.pass.active { border-color: var(--good); background: #173522; color: #a9e0b7; }
+    .mini.concern.active { border-color: var(--bad); background: #3a1b1d; color: #ffc1c1; }
+    .state-code {
+      max-height: 170px;
+      margin: 0;
+      overflow: auto;
+      white-space: pre-wrap;
+      color: #9fb0bf;
+      font: 10.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .copy {
+      width: 100%;
+      margin-top: 10px;
+      padding: 8px;
+      border: 1px solid #475a6c;
+      border-radius: 8px;
+      background: #1a2733;
+      cursor: pointer;
+    }
+
+    .requirements {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 8px;
+      margin: 14px 0;
+    }
+    .requirement {
+      padding: 8px 10px;
+      border: 1px solid #2b3b49;
+      border-radius: 9px;
+      background: #101720;
+      text-align: center;
+    }
+    .requirement strong { display: block; color: var(--good); font-size: 17px; }
+    .requirement span { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .07em; }
+
+    .switcher {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      z-index: 30;
+      display: grid;
+      grid-template-columns: 44px minmax(220px, auto) 44px;
+      align-items: center;
+      overflow: hidden;
+      transform: translateX(-50%);
+      border: 1px solid #9b814e;
+      border-radius: 999px;
+      background: rgba(7, 10, 14, .95);
+      box-shadow: 0 16px 50px rgba(0,0,0,.55);
+      backdrop-filter: blur(14px);
+    }
+    .switcher button { height: 44px; border: 0; background: transparent; cursor: pointer; font-size: 18px; }
+    .switcher button:hover { background: #273342; }
+    .switcher-label { padding: 0 14px; border-inline: 1px solid #405163; text-align: center; }
+    .switcher-label strong { display: block; color: var(--gold); font-size: 12px; }
+    .switcher-label span { color: var(--muted); font-size: 10px; }
+
+    @media (max-width: 1260px) {
+      .workspace { grid-template-columns: 1fr; }
+      .sidebar { position: static; grid-template-columns: repeat(3, 1fr); }
+    }
+    @media (max-width: 980px) {
+      .atlas { grid-template-columns: 1fr; }
+      .map-canvas, .map-canvas svg { min-height: 420px; height: 420px; }
+      .sidebar { grid-template-columns: 1fr; }
+      .requirements { grid-template-columns: repeat(3, 1fr); }
+    }
+    @media (max-width: 620px) {
+      .page { padding-inline: 10px; }
+      .variant-intro { grid-template-columns: 1fr; }
+      .legend { width: 100%; margin-left: 0; }
+      .requirements { grid-template-columns: repeat(2, 1fr); }
+      .switcher { width: calc(100% - 22px); grid-template-columns: 42px 1fr 42px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div class="prototype-flag">Throwaway prototype · do not ship</div>
+    <h1>Nine-band world layout lab</h1>
+    <p class="lead">Compare three spatial answers for Aurevia, Tenebris and Cinerath. Every proposal preserves the approved loop/radial topology, safe Primary Hubs, seamless progression, alternate hunting capacity, two Spawn Regions per Hotspot, and six optional Boss territories.</p>
+
+    <section class="variant-intro">
+      <div>
+        <h2 id="variant-title"></h2>
+        <p id="variant-copy"></p>
+      </div>
+      <div class="score"><strong id="variant-tradeoff"></strong><span>dominant trade-off</span></div>
+    </section>
+
+    <section class="requirements" aria-label="Fixed production envelope">
+      <div class="requirement"><strong>3</strong><span>Primary Hubs</span></div>
+      <div class="requirement"><strong>9</strong><span>World Bands</span></div>
+      <div class="requirement"><strong>18</strong><span>Hotspots</span></div>
+      <div class="requirement"><strong>36</strong><span>Spawn Regions</span></div>
+      <div class="requirement"><strong>6</strong><span>Boss territories</span></div>
+      <div class="requirement"><strong>≤3m</strong><span>Normal travel</span></div>
+    </section>
+
+    <div class="toolbar">
+      <span class="toolbar-label">Layers</span>
+      <button class="toggle" data-layer="routes" aria-pressed="true">Routes</button>
+      <button class="toggle" data-layer="hotspots" aria-pressed="true">Hotspots + spawns</button>
+      <button class="toggle" data-layer="bosses" aria-pressed="true">Boss territories</button>
+      <button class="toggle" data-layer="travel" aria-pressed="true">Travel budget</button>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--hub)"></i>Primary Hub</span>
+        <span><i class="dot" style="background:var(--open)"></i>Open Hotspot</span>
+        <span><i class="dot" style="background:var(--confined)"></i>Confined Hotspot</span>
+        <span><i class="dot" style="background:var(--boss)"></i>Boss</span>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <section id="atlas" class="atlas" aria-label="Map layout proposals"></section>
+      <aside class="sidebar">
+        <section class="side-card">
+          <div class="side-head"><h3>Selected location</h3></div>
+          <div id="inspector" class="side-body inspect-empty">Select a Hotspot or Boss territory to inspect its role and route relationship.</div>
+        </section>
+
+        <section class="side-card">
+          <div class="side-head"><h3>Review this variant</h3></div>
+          <div id="checks" class="side-body checks"></div>
+        </section>
+
+        <section class="side-card">
+          <div class="side-head"><h3>Visible prototype state</h3></div>
+          <div class="side-body">
+            <pre id="state" class="state-code"></pre>
+            <button id="copy-review" class="copy" type="button">Copy review</button>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <nav class="switcher" aria-label="Prototype variants">
+    <button id="previous" type="button" aria-label="Previous variant">←</button>
+    <div class="switcher-label"><strong id="switcher-name"></strong><span>Use ← and → · shareable URL</span></div>
+    <button id="next" type="button" aria-label="Next variant">→</button>
+  </nav>
+
+  <script>
+    const MAPS = [
+      {
+        id: "aurevia",
+        name: "Aurevia",
+        subtitle: "Hopeful frontier → buried breach",
+        topology: "Two-band outward loop",
+        bands: [
+          { id: "hearthward", name: "Hearthward Fields", range: "Opening journey", color: "#365f43",
+            hotspots: [
+              { id: "windmeadow", name: "Windmeadow Circuit", type: "Open", family: "Sproutguards + Grass Prowlers" },
+              { id: "watchtower", name: "Broken Watchtower", type: "Confined", family: "Sproutguards + Grass Prowlers" }
+            ] },
+          { id: "thornscar", name: "Thornscar Reach", range: "Advanced frontier", color: "#5b4935",
+            hotspots: [
+              { id: "briarroad", name: "Briarroad Expanse", type: "Open", family: "Briarwardens + Razorhorns" },
+              { id: "rootmaze", name: "Rootbound Ruins", type: "Confined", family: "Briarwardens + Razorhorns" }
+            ],
+            boss: { id: "cervoran", name: "Cervoran, the Thorn-Crowned", geometry: "Long charge lane plus concentric safe-gap rings" } }
+        ]
+      },
+      {
+        id: "tenebris",
+        name: "Tenebris",
+        subtitle: "Collapsed defenses → sealed ritual complex",
+        topology: "Three interlinked descending loops",
+        bands: [
+          { id: "sunken", name: "Sunken Gate", range: "Entrance depths", color: "#334d57",
+            hotspots: [
+              { id: "floodedcourt", name: "Flooded Muster Court", type: "Open", family: "Sentinels + Drowned Penitents" },
+              { id: "breachstairs", name: "Breach Stairs", type: "Confined", family: "Sentinels + Drowned Penitents" }
+            ] },
+          { id: "mourning", name: "Mourning Halls", range: "Inner ruins", color: "#4a405b",
+            hotspots: [
+              { id: "echoingcourt", name: "Echoing Royal Court", type: "Open", family: "Bulwarks + Mourning Cantors" },
+              { id: "collapsedgallery", name: "Collapsed Gallery", type: "Confined", family: "Bulwarks + Mourning Cantors" }
+            ] },
+          { id: "forsaken", name: "Forsaken Sanctum", range: "First-journey culmination", color: "#5a3543",
+            hotspots: [
+              { id: "sealplaza", name: "Sealkeeper Plaza", type: "Open", family: "Praetors + Veiled Hierophants" },
+              { id: "ritualcloister", name: "Ritual Cloister", type: "Confined", family: "Praetors + Veiled Hierophants" }
+            ],
+            boss: { id: "valdric", name: "Valdric, the Last Custodian", geometry: "Wide procession lane plus sequenced floor seals" } }
+        ]
+      },
+      {
+        id: "cinerath",
+        name: "Cinerath",
+        subtitle: "Demonic desert → Black Sun",
+        topology: "Four direct radial branches",
+        bands: [
+          { id: "outer", name: "Outer Wastes", range: "Reset 1–4", color: "#6a4931",
+            hotspots: [
+              { id: "glassflats", name: "Blackglass Flats", type: "Open", family: "Ash Hounds + Waste Scavengers" },
+              { id: "ashburrows", name: "Ashmaw Burrows", type: "Confined", family: "Ash Hounds + Waste Scavengers" }
+            ],
+            boss: { id: "ravakar", name: "Ravakar, the Ashmaw", geometry: "Broad trail field plus three breath sweep lanes" } },
+          { id: "scorched", name: "Scorched Ruins", range: "Reset 5–9", color: "#735035",
+            hotspots: [
+              { id: "fallenforum", name: "Fallen Forum", type: "Open", family: "Cinder Ravagers + Ruin Hexers" },
+              { id: "resonantalleys", name: "Resonant Alleys", type: "Confined", family: "Cinder Ravagers + Ruin Hexers" }
+            ],
+            boss: { id: "vespera", name: "Vespera, the Ruin-Singer", geometry: "Perched gust crossings plus ordered rune floor" } },
+          { id: "furnace", name: "Infernal Furnace", range: "Reset 10–14", color: "#70402f",
+            hotspots: [
+              { id: "slagworks", name: "Slagworks Floor", type: "Open", family: "Furnace Maulers + Furnace Channelers" },
+              { id: "chainworks", name: "Chainworks", type: "Confined", family: "Furnace Maulers + Furnace Channelers" }
+            ],
+            boss: { id: "ferronar", name: "Ferronar, the Chainforged", geometry: "Forge charge lanes plus rotating vent sectors" } },
+          { id: "abyssal", name: "Abyssal Core", range: "Reset 15–20", color: "#542d39",
+            hotspots: [
+              { id: "eclipsebasin", name: "Eclipse Basin", type: "Open", family: "Core Devourers + Abyss Oracles" },
+              { id: "blackspire", name: "Blackspire Interior", type: "Confined", family: "Core Devourers + Abyss Oracles" }
+            ],
+            boss: { id: "nexarion", name: "Nexarion, the Black Sun", geometry: "Landing-shadow field plus collapsible concentric rings" } }
+        ]
+      }
+    ];
+
+    const VARIANTS = {
+      A: {
+        name: "Landmark Loops",
+        tradeoff: "Legibility",
+        copy: "Broad landmark-led loops make progression and return routes obvious. Hotspots sit directly on readable circuits; Boss territories are short optional spurs. This is the easiest proposal to learn, but its popular loops may concentrate players.",
+        footer: {
+          aurevia: "One large outward circuit reconnects at two watchtowers; Cervoran is visible from the advanced loop but never blocks it.",
+          tenebris: "Twin ramps join three descending rings, keeping two routes between adjacent bands and a short recovery path to the entrance.",
+          cinerath: "Four unmistakable roads leave the outpost; each branch reads as a self-contained Reset destination."
+        }
+      },
+      B: {
+        name: "Capacity Braids",
+        tradeoff: "Throughput",
+        copy: "Parallel hunting lanes braid and reconnect around every band. Spawn Regions are spatially insulated and multiple routes absorb parties without chokepoints. It maximizes hunting capacity, but needs stronger environmental landmarks to prevent maze-like navigation.",
+        footer: {
+          aurevia: "A figure-eight splits Open and Confined hunting traffic, reconnecting before Thornscar and again before the return route.",
+          tenebris: "Two vertical rails and alternating cross-passages create a descending ladder with redundant access at every band.",
+          cinerath: "Each direct branch forks around two Hotspots, then rejoins before its Boss spur; the outpost remains the only cross-band junction."
+        }
+      },
+      C: {
+        name: "Scenic Circuits",
+        tradeoff: "Identity",
+        copy: "Compact circuits wrap strong vistas and landmark reveals. Travel remains short while each band presents a memorable visual sequence and a clean Boss reveal. It best sells the heroic-dark journey, but scenery constrains future Spawn Region expansion.",
+        footer: {
+          aurevia: "A hilltop ring frames Hearthward, then a cliffside switchback reveals Thornscar and the buried breach.",
+          tenebris: "A descending spiral repeatedly overlooks deeper ruins while paired shortcuts preserve the required alternate routes.",
+          cinerath: "Four petal-shaped circuits return toward the outpost vista without crossing another World Band."
+        }
+      }
+    };
+
+    const LAYOUTS = {
+      A: {
+        aurevia: {
+          hub: [48, 178], travel: 145,
+          bands: [
+            { shape: "M72,96 C112,55 188,55 221,103 C244,138 218,203 167,226 C113,250 72,216 68,166 Z", label: [145,116] },
+            { shape: "M190,67 C266,39 354,63 382,126 C405,178 369,249 301,266 C249,278 205,237 215,196 C244,142 235,110 190,67 Z", label: [305,103] }
+          ],
+          routes: ["M54,174 C91,144 120,131 164,137 C205,144 222,177 206,210 C177,247 111,230 86,197 C70,177 72,144 103,117",
+                   "M196,105 C246,79 330,78 361,126 C385,164 357,218 309,233 C267,245 225,220 219,185 C214,151 244,127 281,126"],
+          alt: ["M176,141 C218,116 251,104 287,107", "M180,222 C224,239 260,249 306,235"],
+          hotspots: [[128,147],[149,206],[286,142],[315,211]],
+          bosses: [[365,81]]
+        },
+        tenebris: {
+          hub: [210,30], travel: 150,
+          bands: [
+            { shape: "M92,47 C126,21 293,21 326,49 L310,107 C264,125 151,125 104,106 Z", label: [210,67] },
+            { shape: "M69,110 C115,85 305,85 352,113 L331,184 C279,207 137,207 87,181 Z", label: [210,144] },
+            { shape: "M91,190 C135,167 287,167 332,191 L312,278 C260,303 156,302 106,275 Z", label: [210,231] }
+          ],
+          routes: ["M190,43 C143,61 121,98 129,135 C136,169 145,214 163,259",
+                   "M229,43 C277,61 303,99 292,138 C283,171 276,218 256,260"],
+          alt: ["M128,89 C174,112 247,112 294,89", "M137,163 C180,188 247,188 286,163"],
+          hotspots: [[148,87],[272,86],[148,159],[273,158],[162,244],[258,243]],
+          bosses: [[328,263]]
+        },
+        cinerath: {
+          hub: [210,154], travel: 125,
+          bands: [
+            { shape: "M20,76 C63,36 141,48 179,116 L147,147 C98,134 52,126 20,76 Z", label: [91,86] },
+            { shape: "M242,116 C280,47 360,34 400,78 C370,127 324,138 275,147 Z", label: [329,86] },
+            { shape: "M20,235 C58,183 104,171 151,163 L180,193 C141,263 65,276 20,235 Z", label: [92,232] },
+            { shape: "M240,194 C278,264 358,277 400,230 C367,183 321,171 273,163 Z", label: [330,232] }
+          ],
+          routes: ["M194,145 C156,120 118,101 74,89", "M226,145 C270,119 307,101 350,88",
+                   "M194,166 C154,188 115,213 72,234", "M226,167 C268,191 307,211 351,231"],
+          alt: [],
+          hotspots: [[76,111],[128,83],[293,84],[346,110],[78,211],[128,239],[294,238],[348,207]],
+          bosses: [[35,57],[385,58],[34,254],[386,252]]
+        }
+      },
+      B: {
+        aurevia: {
+          hub: [48,178], travel: 145,
+          bands: [
+            { shape: "M70,70 C118,42 198,50 224,104 C246,153 219,226 160,246 C108,262 67,218 74,170 C83,131 101,105 70,70 Z", label: [142,103] },
+            { shape: "M202,68 C257,33 350,52 389,112 C413,151 387,236 320,259 C266,278 213,238 216,190 C218,145 255,109 202,68 Z", label: [307,103] }
+          ],
+          routes: ["M53,168 C95,90 149,78 205,116 C243,142 242,192 202,218 C148,254 91,220 84,176 C77,137 117,112 162,119",
+                   "M177,89 C239,62 326,69 366,117 C397,154 366,217 317,232 C264,251 224,215 230,177 C237,135 284,115 337,132"],
+          alt: ["M90,121 C155,176 231,176 291,120", "M100,217 C161,172 232,181 319,228"],
+          hotspots: [[117,116],[143,213],[277,119],[326,213]],
+          bosses: [[377,84]]
+        },
+        tenebris: {
+          hub: [210,28], travel: 150,
+          bands: [
+            { shape: "M84,40 L336,40 L321,107 L98,107 Z", label: [210,67] },
+            { shape: "M73,112 L347,112 L332,190 L88,190 Z", label: [210,146] },
+            { shape: "M90,196 L330,196 L315,286 L105,286 Z", label: [210,235] }
+          ],
+          routes: ["M128,55 L128,260", "M292,55 L292,260"],
+          alt: ["M128,88 L292,130", "M292,166 L128,215", "M128,258 L292,220"],
+          hotspots: [[128,77],[292,77],[128,150],[292,150],[148,242],[272,242]],
+          bosses: [[335,268]]
+        },
+        cinerath: {
+          hub: [210,151], travel: 125,
+          bands: [
+            { shape: "M17,54 L167,86 L178,132 L151,154 L39,126 Z", label: [92,91] },
+            { shape: "M253,83 L402,53 L382,127 L270,153 L242,131 Z", label: [329,91] },
+            { shape: "M38,176 L151,153 L179,177 L166,224 L17,258 Z", label: [92,218] },
+            { shape: "M270,153 L383,176 L403,258 L254,225 L241,178 Z", label: [330,218] }
+          ],
+          routes: ["M192,142 L142,106 L49,91", "M228,142 L278,106 L371,91",
+                   "M192,161 L142,198 L49,220", "M228,161 L278,198 L371,220"],
+          alt: ["M69,72 L130,126 L60,118", "M351,72 L289,127 L362,118",
+                "M69,239 L130,179 L61,194", "M351,239 L290,179 L361,194"],
+          hotspots: [[76,83],[135,118],[285,117],[346,83],[76,221],[135,188],[285,188],[346,221]],
+          bosses: [[28,68],[392,68],[28,243],[392,243]]
+        }
+      },
+      C: {
+        aurevia: {
+          hub: [54,179], travel: 145,
+          bands: [
+            { shape: "M58,73 C126,39 205,64 217,132 C228,195 185,244 119,234 C69,226 45,170 70,133 Z", label: [135,103] },
+            { shape: "M178,69 C255,35 364,67 392,140 C414,196 359,262 291,260 C230,257 188,215 204,165 C218,121 239,102 178,69 Z", label: [305,105] }
+          ],
+          routes: ["M60,171 C93,111 161,79 200,126 C234,166 202,218 156,226 C107,235 69,204 81,161",
+                   "M194,96 C254,61 342,78 369,137 C389,183 349,229 298,239 C252,247 216,218 221,181 C226,143 270,119 322,127"],
+          alt: ["M167,223 C205,241 248,251 293,240", "M169,96 C219,123 247,126 292,118"],
+          hotspots: [[109,130],[155,206],[277,137],[327,209]],
+          bosses: [[370,96]]
+        },
+        tenebris: {
+          hub: [210,30], travel: 150,
+          bands: [
+            { shape: "M74,37 C119,12 302,18 344,49 L319,112 C267,131 145,129 95,105 Z", label: [210,67] },
+            { shape: "M65,109 C117,81 313,89 356,128 L326,193 C266,215 137,209 85,179 Z", label: [210,148] },
+            { shape: "M87,194 C134,166 299,174 338,213 L306,288 C248,309 154,301 104,272 Z", label: [210,238] }
+          ],
+          routes: ["M208,43 C310,65 325,115 251,141 C173,167 114,193 154,256",
+                   "M222,49 C128,78 105,123 174,151 C249,180 303,209 257,268"],
+          alt: ["M119,96 C184,116 244,116 310,94", "M113,177 C176,196 247,200 313,178"],
+          hotspots: [[143,84],[279,85],[142,157],[278,158],[159,244],[261,246]],
+          bosses: [[330,267]]
+        },
+        cinerath: {
+          hub: [210,153], travel: 125,
+          bands: [
+            { shape: "M19,80 C48,31 147,48 179,114 L157,150 C102,139 52,133 19,80 Z", label: [92,86] },
+            { shape: "M242,114 C275,47 371,31 401,81 C367,134 318,140 264,150 Z", label: [330,86] },
+            { shape: "M19,228 C52,178 101,169 157,157 L180,193 C145,261 49,277 19,228 Z", label: [92,230] },
+            { shape: "M263,157 C319,169 368,178 401,228 C371,278 274,260 241,193 Z", label: [330,230] }
+          ],
+          routes: ["M193,144 C158,112 111,90 58,90 C93,70 132,70 161,116",
+                   "M227,144 C262,112 309,90 362,90 C326,70 288,70 259,116",
+                   "M193,163 C158,195 111,217 58,217 C93,237 132,237 161,191",
+                   "M227,163 C262,195 309,217 362,217 C326,237 288,237 259,191"],
+          alt: [],
+          hotspots: [[78,105],[129,82],[290,82],[342,105],[78,204],[129,229],[290,229],[342,204]],
+          bosses: [[35,64],[385,64],[35,244],[385,244]]
+        }
+      }
+    };
+
+    const REVIEW_PROMPTS = [
+      ["progression", "Progression and danger read without an access wall"],
+      ["capacity", "Two independent hunting choices exist per band"],
+      ["safety", "Primary Hub safety cannot be attacked through"],
+      ["travel", "Normal Hotspots plausibly fit the ≤3 minute budget"],
+      ["bosses", "Boss spurs and arenas never block ordinary travel"],
+      ["identity", "Each Map and World Band feels spatially distinct"]
+    ];
+
+    const state = {
+      variant: "A",
+      layers: { routes: true, hotspots: true, bosses: true, travel: true },
+      selected: null,
+      reviews: { A: {}, B: {}, C: {} }
+    };
+
+    const variantFromUrl = () => {
+      const candidate = new URLSearchParams(location.search).get("variant")?.toUpperCase();
+      return Object.hasOwn(VARIANTS, candidate) ? candidate : "A";
+    };
+    const variantKeys = Object.keys(VARIANTS);
+    const bandAt = (map, index) => map.bands[index];
+    const hotspotAt = (map, index) => map.bands.flatMap(band => band.hotspots.map(hotspot => ({ ...hotspot, band })))[index];
+    const bossesFor = map => map.bands.filter(band => band.boss).map(band => ({ ...band.boss, band }));
+    const esc = value => String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[char]);
+
+    function setVariant(key, push = true) {
+      state.variant = key;
+      state.selected = null;
+      if (push) {
+        const url = new URL(location.href);
+        url.searchParams.set("variant", key);
+        history.replaceState({}, "", url);
+      }
+      render();
+    }
+
+    function cycle(direction) {
+      const current = variantKeys.indexOf(state.variant);
+      setVariant(variantKeys[(current + direction + variantKeys.length) % variantKeys.length]);
+    }
+
+    function selectLocation(kind, mapId, index) {
+      state.selected = { kind, mapId, index };
+      renderInspector();
+      renderState();
+      document.querySelectorAll(".selected").forEach(node => node.classList.remove("selected"));
+      document.querySelector(`[data-select="${kind}:${mapId}:${index}"]`)?.classList.add("selected");
+    }
+
+    function mapClasses() {
+      return Object.entries(state.layers)
+        .filter(([, enabled]) => !enabled)
+        .map(([layer]) => `layer-off-${layer}`)
+        .join(" ");
+    }
+
+    function renderMap(map, layout) {
+      const bandShapes = layout.bands.map((bandLayout, index) => {
+        const band = bandAt(map, index);
+        return `
+          <path class="band-shape" d="${bandLayout.shape}" fill="${band.color}" stroke="${band.color}"></path>
+          <text class="band-label" x="${bandLayout.label[0]}" y="${bandLayout.label[1]}">${esc(band.name)}</text>
+          <text class="band-sub" x="${bandLayout.label[0]}" y="${bandLayout.label[1] + 11}">${esc(band.range)}</text>`;
+      }).join("");
+
+      const routes = layout.routes.map(path => `<path class="route" d="${path}"></path>`).join("");
+      const alternates = layout.alt.map(path => `<path class="route alt" d="${path}"></path>`).join("");
+
+      const flatHotspots = map.bands.flatMap(band => band.hotspots.map(hotspot => ({ ...hotspot, band })));
+      const hotspots = layout.hotspots.map((point, index) => {
+        const hotspot = flatHotspots[index];
+        const typeClass = hotspot.type.toLowerCase();
+        return `
+          <g class="hotspot ${typeClass}" data-select="hotspot:${map.id}:${index}" tabindex="0" role="button" aria-label="${esc(hotspot.name)}">
+            <circle class="hotspot-body" cx="${point[0]}" cy="${point[1]}" r="11"></circle>
+            <circle class="spawn" cx="${point[0] - 4}" cy="${point[1]}" r="2.5"></circle>
+            <circle class="spawn" cx="${point[0] + 4}" cy="${point[1]}" r="2.5"></circle>
+          </g>`;
+      }).join("");
+
+      const bosses = layout.bosses.map((point, index) => {
+        const boss = bossesFor(map)[index];
+        return `
+          <g class="boss-territory" data-select="boss:${map.id}:${index}" tabindex="0" role="button" aria-label="${esc(boss.name)}">
+            <circle cx="${point[0]}" cy="${point[1]}" r="18"></circle>
+            <circle cx="${point[0]}" cy="${point[1]}" r="8"></circle>
+            <text class="boss-mark" x="${point[0]}" y="${point[1] + 3}">B</text>
+          </g>`;
+      }).join("");
+
+      return `
+        <article class="map-card">
+          <div class="map-head">
+            <div><h3>${esc(map.name)}</h3><p>${esc(map.subtitle)} · ${esc(map.topology)}</p></div>
+            <span class="count-pill">${map.bands.length} bands · ${map.bands.length * 2} hotspots</span>
+          </div>
+          <div class="map-canvas ${mapClasses()}">
+            <svg viewBox="0 0 420 310" role="img" aria-label="${esc(map.name)} layout">
+              ${bandShapes}
+              <circle class="travel-ring" cx="${layout.hub[0]}" cy="${layout.hub[1]}" r="${layout.travel}"></circle>
+              ${routes}${alternates}
+              <circle class="safe-boundary" cx="${layout.hub[0]}" cy="${layout.hub[1]}" r="22"></circle>
+              <circle class="hub-core" cx="${layout.hub[0]}" cy="${layout.hub[1]}" r="12"></circle>
+              <text class="hub-label" x="${layout.hub[0]}" y="${layout.hub[1] + 2.5}">HUB</text>
+              ${hotspots}${bosses}
+            </svg>
+          </div>
+          <div class="map-footer">${esc(VARIANTS[state.variant].footer[map.id])}</div>
+        </article>`;
+    }
+
+    function renderInspector() {
+      const node = document.getElementById("inspector");
+      if (!state.selected) {
+        node.className = "side-body inspect-empty";
+        node.textContent = "Select a Hotspot or Boss territory to inspect its role and route relationship.";
+        return;
+      }
+      const map = MAPS.find(item => item.id === state.selected.mapId);
+      let item;
+      if (state.selected.kind === "hotspot") {
+        item = hotspotAt(map, state.selected.index);
+        node.innerHTML = `
+          <div class="inspect-meta">${esc(map.name)} · ${esc(item.band.name)} · ${esc(item.type)} Hotspot</div>
+          <div class="inspect-title">${esc(item.name)}</div>
+          <ul class="inspect-list">
+            <li>Two independently usable Spawn Regions, each sized for one solo player or Party hunting loop.</li>
+            <li>Fixed local population with 5–15 monster Packs and region-scoped leashing.</li>
+            <li>${esc(item.family)} establish the World Band identity.</li>
+            <li>${item.type === "Open" ? "Generous movement and escape space protects fast pack routing." : "Tighter geometry adds positioning risk without becoming a progression corridor."}</li>
+          </ul>`;
+      } else {
+        item = bossesFor(map)[state.selected.index];
+        node.innerHTML = `
+          <div class="inspect-meta">${esc(map.name)} · ${esc(item.band.name)} · Optional Boss</div>
+          <div class="inspect-title">${esc(item.name)}</div>
+          <ul class="inspect-list">
+            <li>Recognizable bounded territory on an optional spur beyond ordinary hunting flow.</li>
+            <li>${esc(item.geometry)}.</li>
+            <li>Territory supports a full disengagement reset and preserves an unobstructed normal route.</li>
+            <li>Solo-capable near the upper end of the band; never gates leveling, access, Skills or Reset.</li>
+          </ul>`;
+      }
+      node.className = "side-body";
+    }
+
+    function renderChecks() {
+      const reviews = state.reviews[state.variant];
+      document.getElementById("checks").innerHTML = REVIEW_PROMPTS.map(([key, label]) => `
+        <div class="check-row">
+          <span class="check-label">${esc(label)}</span>
+          <button class="mini pass ${reviews[key] === "pass" ? "active" : ""}" data-review="${key}:pass" title="Pass">✓</button>
+          <button class="mini concern ${reviews[key] === "concern" ? "active" : ""}" data-review="${key}:concern" title="Concern">!</button>
+        </div>`).join("");
+    }
+
+    function renderState() {
+      const currentReviews = state.reviews[state.variant];
+      const visible = {
+        variant: `${state.variant} — ${VARIANTS[state.variant].name}`,
+        layers: state.layers,
+        selected: state.selected,
+        review: Object.fromEntries(REVIEW_PROMPTS.map(([key]) => [key, currentReviews[key] ?? "unreviewed"])),
+        fixedEnvelope: { maps: 3, hubs: 3, worldBands: 9, hotspots: 18, spawnRegions: 36, bossTerritories: 6 }
+      };
+      document.getElementById("state").textContent = JSON.stringify(visible, null, 2);
+    }
+
+    function render() {
+      const variant = VARIANTS[state.variant];
+      document.getElementById("variant-title").textContent = `${state.variant} — ${variant.name}`;
+      document.getElementById("variant-copy").textContent = variant.copy;
+      document.getElementById("variant-tradeoff").textContent = variant.tradeoff;
+      document.getElementById("switcher-name").textContent = `${state.variant} — ${variant.name}`;
+      document.getElementById("atlas").innerHTML = MAPS.map(map => renderMap(map, LAYOUTS[state.variant][map.id])).join("");
+      document.querySelectorAll("[data-layer]").forEach(button => button.setAttribute("aria-pressed", String(state.layers[button.dataset.layer])));
+      renderInspector();
+      renderChecks();
+      renderState();
+    }
+
+    document.addEventListener("click", event => {
+      const selection = event.target.closest("[data-select]");
+      if (selection) {
+        const [kind, mapId, index] = selection.dataset.select.split(":");
+        selectLocation(kind, mapId, Number(index));
+        return;
+      }
+      const layer = event.target.closest("[data-layer]");
+      if (layer) {
+        state.layers[layer.dataset.layer] = !state.layers[layer.dataset.layer];
+        render();
+        return;
+      }
+      const review = event.target.closest("[data-review]");
+      if (review) {
+        const [key, verdict] = review.dataset.review.split(":");
+        state.reviews[state.variant][key] = state.reviews[state.variant][key] === verdict ? undefined : verdict;
+        renderChecks();
+        renderState();
+      }
+    });
+    document.addEventListener("keydown", event => {
+      const editing = event.target.matches("input, textarea, [contenteditable=true]");
+      if (!editing && event.key === "ArrowLeft") cycle(-1);
+      if (!editing && event.key === "ArrowRight") cycle(1);
+      if ((event.key === "Enter" || event.key === " ") && event.target.matches("[data-select]")) {
+        event.preventDefault();
+        event.target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      }
+    });
+    document.getElementById("previous").addEventListener("click", () => cycle(-1));
+    document.getElementById("next").addEventListener("click", () => cycle(1));
+    document.getElementById("copy-review").addEventListener("click", async event => {
+      const text = document.getElementById("state").textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        event.currentTarget.textContent = "Copied";
+      } catch {
+        event.currentTarget.textContent = "Copy unavailable";
+      }
+      setTimeout(() => event.currentTarget.textContent = "Copy review", 1300);
+    });
+    window.addEventListener("popstate", () => setVariant(variantFromUrl(), false));
+
+    setVariant(variantFromUrl(), false);
+  </script>
+</body>
+</html>
