@@ -1,0 +1,806 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PROTOTYPE — Real-time Simulation Contract Lab</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0d1118;
+      --panel: #151b24;
+      --panel-2: #1b2330;
+      --line: #2a3545;
+      --text: #eef2f7;
+      --muted: #9eabbc;
+      --accent: #69d5b5;
+      --accent-2: #79a9ff;
+      --warn: #f3c969;
+      --bad: #f08282;
+      --good: #74d99f;
+      --shadow: 0 18px 42px rgba(0, 0, 0, .22);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 18% -10%, #1b2c38 0, transparent 34%), var(--bg);
+      color: var(--text);
+      font: 15px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    main { width: min(1480px, calc(100% - 32px)); margin: 28px auto 72px; }
+    header { max-width: 1040px; margin-bottom: 22px; }
+    .eyebrow { color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    h1 { margin: 8px 0 10px; font-size: clamp(30px, 5vw, 52px); line-height: 1.03; letter-spacing: -.035em; }
+    h2, h3 { margin: 0; }
+    h2 { font-size: 18px; }
+    h3 { font-size: 15px; }
+    p { color: var(--muted); }
+    code { color: #bcd3ff; }
+    .question { max-width: 900px; margin: 0; font-size: 17px; color: #c9d3df; }
+    .prototype-note { margin-top: 14px; color: var(--warn); font-size: 13px; }
+    .grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(330px, .85fr); gap: 18px; align-items: start; }
+    .stack { display: grid; gap: 18px; }
+    .panel { background: rgba(21, 27, 36, .96); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+    .panel-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+    .panel-body { padding: 16px; }
+    .pill { display: inline-flex; align-items: center; min-height: 25px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; }
+    .pill.good { color: var(--good); border-color: rgba(116, 217, 159, .45); }
+    .pill.warn { color: var(--warn); border-color: rgba(243, 201, 105, .45); }
+    .pill.bad { color: var(--bad); border-color: rgba(240, 130, 130, .45); }
+    .profiles, .actions, .step-row, .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn {
+      min-height: 38px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 9px;
+      background: #202a38; color: var(--text); transition: border-color .12s, background .12s;
+    }
+    .btn:hover { border-color: #50647d; background: #263347; }
+    .btn.primary { background: #1d6f5e; border-color: #2d9c82; }
+    .btn.primary:hover { background: #257f6c; }
+    .btn.active { color: #081411; background: var(--accent); border-color: var(--accent); font-weight: 800; }
+    .btn.danger { color: #ffd2d2; }
+    .controls-grid { display: grid; grid-template-columns: repeat(4, minmax(130px, 1fr)); gap: 12px; margin-top: 14px; }
+    label.control { display: grid; gap: 5px; color: var(--muted); font-size: 12px; }
+    label.control strong { color: var(--text); font-size: 14px; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    select { width: 100%; color: var(--text); background: #202a38; border: 1px solid var(--line); border-radius: 8px; padding: 7px; }
+    canvas { display: block; width: 100%; height: auto; background: #0b1016; }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; padding: 10px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+    .dot { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 50%; }
+    .state-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .state-card { padding: 11px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; }
+    .state-card h3 { margin-bottom: 8px; color: #dce5f1; }
+    dl { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 12px; }
+    dt { color: var(--muted); }
+    dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+    .event-log { max-height: 220px; overflow: auto; margin: 0; padding-left: 20px; color: var(--muted); font-size: 12px; }
+    .event-log li { margin: 4px 0; }
+    .change { margin: 0 0 12px; padding: 9px 11px; border-left: 3px solid var(--accent); background: rgba(105, 213, 181, .08); color: #dcebe7; }
+    .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    .metric { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
+    .metric span { display: block; color: var(--muted); font-size: 11px; }
+    .metric strong { display: block; margin-top: 3px; font-size: 20px; font-variant-numeric: tabular-nums; }
+    .budget-bar { height: 7px; margin-top: 8px; overflow: hidden; background: #0d1219; border-radius: 99px; }
+    .budget-bar i { display: block; height: 100%; background: var(--good); }
+    .budget-bar i.warn { background: var(--warn); }
+    .budget-bar i.bad { background: var(--bad); }
+    .tabs { margin-bottom: 14px; }
+    .scenario-copy { min-height: 44px; margin: 8px 0 12px; }
+    .step-status { color: var(--muted); font-size: 12px; margin-top: 10px; }
+    .contract-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .contract-card { padding: 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel-2); }
+    .contract-card ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
+    .channel-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .channel-table th, .channel-table td { padding: 8px 7px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .channel-table th { color: var(--muted); font-weight: 600; }
+    .verdict { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); }
+    .verdict strong { color: var(--text); }
+    .small { color: var(--muted); font-size: 12px; }
+    @media (max-width: 1040px) { .grid { grid-template-columns: 1fr; } .controls-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 700px) { main { width: min(100% - 18px, 1480px); } .metric-grid, .contract-grid, .state-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="eyebrow">Throwaway logic prototype · no production code</div>
+      <h1>Real-time simulation contract lab</h1>
+      <p class="question"><strong>Question:</strong> Does immediate local prediction for the admitted player, authoritative Godot map-server outcomes, and buffered interpolation for other entities preserve the Phase 0 movement and combat grammar at 100–150 ms RTT—without spending the capacity budget needed for dense PvE?</p>
+      <p class="prototype-note">This is a deterministic planning model, not a network or load test. Its arithmetic exposes hypotheses to validate in the Godot Phase 1 spike.</p>
+    </header>
+
+    <section class="panel" style="margin-bottom:18px">
+      <div class="panel-head"><h2>Network and workload</h2><span id="profile-pill" class="pill">Target profile</span></div>
+      <div class="panel-body">
+        <div id="profiles" class="profiles"></div>
+        <div class="controls-grid">
+          <label class="control"><strong>Round-trip latency <span id="rtt-out"></span></strong><input id="rtt" type="range" min="0" max="220" step="10"></label>
+          <label class="control"><strong>Jitter <span id="jitter-out"></span></strong><input id="jitter" type="range" min="0" max="60" step="5"></label>
+          <label class="control"><strong>Packet loss <span id="loss-out"></span></strong><input id="loss" type="range" min="0" max="10" step="1"></label>
+          <label class="control"><strong>Players <span id="players-out"></span></strong><input id="players" type="range" min="1" max="100" step="1"></label>
+          <label class="control"><strong>Server simulation</strong><select id="serverHz"><option>10</option><option>15</option><option selected>20</option><option>30</option></select></label>
+          <label class="control"><strong>Input sampling</strong><select id="inputHz"><option>10</option><option>20</option><option selected>30</option><option>60</option></select></label>
+          <label class="control"><strong>Snapshot cadence</strong><select id="snapshotHz"><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
+          <label class="control"><strong>Interpolation delay</strong><select id="interpMs"><option>50</option><option selected>100</option><option>150</option><option>200</option></select></label>
+          <label class="control"><strong>Visible players <span id="visiblePlayers-out"></span></strong><input id="visiblePlayers" type="range" min="1" max="40" step="1"></label>
+          <label class="control"><strong>Visible monsters <span id="visibleMonsters-out"></span></strong><input id="visibleMonsters" type="range" min="5" max="140" step="5"></label>
+          <label class="control"><strong>Visible transient entities <span id="visibleTransient-out"></span></strong><input id="visibleTransient" type="range" min="0" max="100" step="5"></label>
+          <label class="control"><strong>Correction mode</strong><select id="correctionMode"><option value="smooth" selected>Smooth small / snap large</option><option value="snap">Always snap</option><option value="none">No reconciliation</option></select></label>
+        </div>
+      </div>
+    </section>
+
+    <div class="grid">
+      <div class="stack">
+        <section class="panel">
+          <div class="panel-head"><h2>Predicted player and authoritative world</h2><span class="pill">WASD also works</span></div>
+          <canvas id="arena" width="920" height="430" tabindex="0" aria-label="Network simulation arena"></canvas>
+          <div class="legend">
+            <span><i class="dot" style="background:#69d5b5"></i>Predicted local player</span>
+            <span><i class="dot" style="background:#79a9ff"></i>Authoritative player</span>
+            <span><i class="dot" style="background:#f3c969"></i>Interpolated remote monster</span>
+            <span><i class="dot" style="background:#f08282"></i>Remote truth</span>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>Free play</h2><span class="small">Every action advances or changes the surfaced state</span></div>
+          <div class="panel-body">
+            <div class="actions">
+              <button class="btn" data-action="move-n">Move north</button>
+              <button class="btn" data-action="move-e">Move east</button>
+              <button class="btn" data-action="move-s">Move south</button>
+              <button class="btn" data-action="move-w">Move west</button>
+              <button class="btn" data-action="stop">Stop</button>
+              <button class="btn" data-action="melee">Left-click distant enemy</button>
+              <button class="btn" data-action="instant">Targeted instant skill</button>
+              <button class="btn" data-action="hard-cast">Ground hard cast</button>
+              <button class="btn" data-action="cancel">Explicit cancel</button>
+              <button class="btn primary" data-action="advance-100">Advance 100 ms</button>
+              <button class="btn primary" data-action="advance-500">Advance 500 ms</button>
+              <button class="btn primary" data-action="advance-1000">Advance 1 second</button>
+              <button class="btn danger" data-action="reset">Reset simulation</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>Capacity-budget worksheet</h2><span id="budget-pill" class="pill">Planning estimate</span></div>
+          <div class="panel-body">
+            <div id="metrics" class="metric-grid"></div>
+            <p class="small">Candidate gates: 20 Hz server step p95 ≤ 25 ms and p99 ≤ 40 ms; per-client p95 ≤ 80 KB/s down and ≤ 15 KB/s up; 50-player server egress ≤ 40 Mbit/s. The estimator must be replaced by representative Godot profiling before a launch cap is chosen.</p>
+          </div>
+        </section>
+      </div>
+
+      <aside class="stack">
+        <section class="panel">
+          <div class="panel-head"><h2>Full relevant state</h2><span id="clock" class="pill">0 ms</span></div>
+          <div class="panel-body">
+            <p id="last-change" class="change"></p>
+            <div id="state" class="state-grid"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>Event trail</h2><span class="small">Newest first</span></div>
+          <div class="panel-body"><ol id="events" class="event-log"></ol></div>
+        </section>
+      </aside>
+    </div>
+
+    <section class="panel" style="margin-top:18px">
+      <div class="panel-head"><h2>Guided awkward cases</h2><span class="small">Each tab resets to a known state</span></div>
+      <div class="panel-body">
+        <div id="tabs" class="tabs"></div>
+        <h3 id="scenario-title"></h3>
+        <p id="scenario-copy" class="scenario-copy"></p>
+        <div class="step-row">
+          <button id="scenario-next" class="btn primary">Run next step</button>
+          <button id="scenario-restart" class="btn">Restart case</button>
+        </div>
+        <div id="scenario-step" class="step-status"></div>
+      </div>
+    </section>
+
+    <section class="panel" style="margin-top:18px">
+      <div class="panel-head"><h2>Decision candidate represented by the lab</h2><span class="pill warn">Approve, revise, or reject</span></div>
+      <div class="panel-body">
+        <div class="contract-grid">
+          <article class="contract-card"><h3>Local responsiveness</h3><ul><li>Predict local movement, selection, assisted approach, cast bar, and non-authoritative presentation immediately.</li><li>Replay or reconcile from authoritative snapshots; smooth small visual errors and snap only large invalid states.</li><li>Manual movement cancels local approach or hard cast immediately and sends the newer intent.</li></ul></article>
+          <article class="contract-card"><h3>Server truth</h3><ul><li>Fixed-step 20 Hz Godot map simulation is the starting contract.</li><li>Inputs carry monotonic sequence and client tick; the server applies them in order without trusting client outcomes.</li><li>No server rewind or combat rollback for the PvE MVP. Damage, range, Mana, cooldowns, projectiles, drops, and deaths are authoritative.</li></ul></article>
+          <article class="contract-card"><h3>Other entities</h3><ul><li>10 Hz sequenced snapshots, rendered 100 ms behind through interpolation.</li><li>Bounded extrapolation for at most one interpolation window, then freeze until a fresh baseline.</li><li>Spatial interest cells use enter/leave hysteresis; entry sends a baseline, snapshots send deltas, and removal is an explicit event.</li></ul></article>
+        </div>
+        <div style="overflow:auto;margin-top:14px">
+          <table class="channel-table">
+            <thead><tr><th>ENet channel</th><th>Transfer behavior</th><th>Payload</th><th>Reason</th></tr></thead>
+            <tbody>
+              <tr><td>Admission/control</td><td>Reliable ordered</td><td>Ticket admission, disconnect, protocol errors</td><td>Rare state transitions must arrive exactly in order.</td></tr>
+              <tr><td>Input stream</td><td>Unreliable ordered</td><td>Movement samples and heartbeats with sequence</td><td>New input supersedes stale input without head-of-line delay.</td></tr>
+              <tr><td>World snapshots</td><td>Unreliable ordered</td><td>Tick-stamped baselines/deltas and local acknowledgement</td><td>New state supersedes old state; loss is repaired by a later snapshot.</td></tr>
+              <tr><td>Gameplay events</td><td>Reliable ordered</td><td>Action requests/results, spawns, despawns, deaths, pickup outcomes</td><td>Discrete authoritative facts cannot silently disappear.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div id="verdict" class="verdict"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const NetworkContractModel = (() => {
+      const WORLD = Object.freeze({ width: 920, height: 430, speed: 190, approachSpeed: 175, meleeRange: 72, correctionSnap: 52, correctionSmoothMs: 140 });
+      const PROFILES = Object.freeze({
+        local: { label: "Local comparison", rtt: 0, jitter: 0, loss: 0, players: 1 },
+        target: { label: "Public target", rtt: 100, jitter: 10, loss: 1, players: 20 },
+        supported: { label: "Supported upper bound", rtt: 150, jitter: 20, loss: 2, players: 20 },
+        stress: { label: "Stress, not supported", rtt: 200, jitter: 45, loss: 6, players: 50 }
+      });
+
+      const clone = value => structuredClone(value);
+      const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+      const length = vector => Math.hypot(vector.x, vector.y);
+      const unit = vector => { const size = length(vector); return size ? { x: vector.x / size, y: vector.y / size } : { x: 0, y: 0 }; };
+      const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+      const round = value => Math.round(value * 10) / 10;
+
+      function initialConfig() {
+        return { ...PROFILES.target, profile: "target", serverHz: 20, inputHz: 30, snapshotHz: 10, interpMs: 100, visiblePlayers: 16, visibleMonsters: 65, visibleTransient: 30, correctionMode: "smooth" };
+      }
+
+      function initialState(config = initialConfig()) {
+        return {
+          time: 0,
+          config: { ...config },
+          client: { x: 210, y: 220, move: { x: 0, y: 0 }, seq: 0, pending: [], selection: null, approach: null, cast: null, correction: { x: 0, y: 0 }, lastInputAt: -Infinity, cue: "Ready" },
+          server: { x: 210, y: 220, move: { x: 0, y: 0 }, acceptedSeq: 0, selection: null, approach: null, cast: null, nextTickAt: 1000 / config.serverHz, nextSnapshotAt: 0 },
+          target: { id: "ash-hound", x: 675, y: 220, alive: true },
+          remote: { truth: { x: 560, y: 95 }, rendered: { x: 560, y: 95 }, snapshots: [], lastSnapshotTime: -Infinity, mode: "waiting" },
+          queues: { toServer: [], toClient: [] },
+          network: { seed: 73, orderedDelivery: { toServer: {}, toClient: {} } },
+          metrics: { inputPackets: 0, snapshots: 0, reliableEvents: 0, dropped: 0, retransmits: 0, bytesUp: 0, bytesDown: 0, corrections: 0, hardSnaps: 0, maxCorrection: 0 },
+          lastChange: "Target profile loaded. Local intent is ready.",
+          events: ["0 ms — Target profile loaded"]
+        };
+      }
+
+      function random(state) {
+        state.network.seed = (state.network.seed * 1664525 + 1013904223) >>> 0;
+        return state.network.seed / 4294967296;
+      }
+
+      function event(state, message) {
+        state.events.unshift(`${Math.round(state.time)} ms — ${message}`);
+        state.events = state.events.slice(0, 40);
+        state.lastChange = message;
+      }
+
+      function networkDelay(state, reliable) {
+        const base = state.config.rtt / 2;
+        const jitter = (random(state) * 2 - 1) * state.config.jitter;
+        const lost = random(state) * 100 < state.config.loss;
+        if (!lost) return { delay: Math.max(0, base + jitter), dropped: false, retransmit: false };
+        if (!reliable) return { delay: 0, dropped: true, retransmit: false };
+        return { delay: Math.max(0, base + jitter) + Math.max(60, state.config.rtt), dropped: false, retransmit: true };
+      }
+
+      function send(state, direction, channel, payload, reliable, bytes) {
+        const result = networkDelay(state, reliable);
+        if (direction === "toServer") state.metrics.bytesUp += bytes; else state.metrics.bytesDown += bytes;
+        if (result.dropped) { state.metrics.dropped += 1; return; }
+        if (result.retransmit) state.metrics.retransmits += 1;
+        let deliveryAt = state.time + result.delay;
+        if (reliable) {
+          const prior = state.network.orderedDelivery[direction][channel] ?? -Infinity;
+          deliveryAt = Math.max(deliveryAt, prior + .01);
+          state.network.orderedDelivery[direction][channel] = deliveryAt;
+        }
+        state.queues[direction].push({ channel, payload, reliable, deliveryAt });
+        state.queues[direction].sort((a, b) => a.deliveryAt - b.deliveryAt);
+      }
+
+      function sendInput(state, forced = false) {
+        const interval = 1000 / state.config.inputHz;
+        if (!forced && state.time - state.client.lastInputAt + .001 < interval) return;
+        state.client.seq += 1;
+        state.client.lastInputAt = state.time;
+        const sample = { seq: state.client.seq, at: state.time, move: { ...state.client.move } };
+        state.client.pending.push(sample);
+        state.client.pending = state.client.pending.slice(-180);
+        state.metrics.inputPackets += 1;
+        send(state, "toServer", "input", sample, false, 22);
+      }
+
+      function sendAction(state, kind, payload = {}) {
+        const action = { kind, seq: state.client.seq, clientTick: Math.round(state.time * state.config.serverHz / 1000), ...payload };
+        state.metrics.reliableEvents += 1;
+        send(state, "toServer", "gameplay", action, true, 42);
+      }
+
+      function applyManualMove(state, vector) {
+        const normalized = unit(vector);
+        const moving = length(normalized) > 0;
+        state.client.move = normalized;
+        if (moving && state.client.approach) { state.client.approach = null; event(state, "Manual movement cancelled predicted assisted approach immediately."); }
+        if (moving && state.client.cast) { state.client.cast = null; event(state, "Manual movement cancelled the predicted hard cast immediately."); }
+        if (!moving) event(state, "Local movement stopped; the newest input supersedes older samples.");
+        else if (!state.client.approach && !state.client.cast) event(state, "Local movement changed immediately; server acknowledgement is still pending.");
+        sendInput(state, true);
+      }
+
+      function queueMelee(state) {
+        state.client.selection = state.target.id;
+        if (distance(state.client, state.target) <= WORLD.meleeRange) state.client.cue = "Melee anticipation";
+        else state.client.approach = { targetId: state.target.id };
+        sendAction(state, "MELEE", { targetId: state.target.id });
+        event(state, "Left-click selected the enemy and predicted assisted approach; hit authority remains on the server.");
+      }
+
+      function targetedInstant(state) {
+        state.client.selection = state.target.id;
+        state.client.cue = "Instant skill anticipation while moving";
+        sendAction(state, "TARGETED_INSTANT", { targetId: state.target.id });
+        event(state, "Targeted skill presentation started immediately without stopping local movement.");
+      }
+
+      function hardCast(state) {
+        const point = { x: 610, y: 285 };
+        if (length(state.client.move)) {
+          event(state, "Hard cast rejected locally: manual movement currently owns control.");
+          return;
+        }
+        state.client.approach = null;
+        state.client.cast = { point, remaining: 650, status: "predicted" };
+        sendAction(state, "HARD_CAST", { point });
+        event(state, "Ground point locked and hard-cast bar predicted; damage remains authoritative.");
+      }
+
+      function cancel(state) {
+        state.client.approach = null;
+        state.client.cast = null;
+        state.client.cue = "Cancelled";
+        sendAction(state, "CANCEL");
+        event(state, "Local approach or cast cancelled immediately; target selection remains.");
+      }
+
+      function deliverToServer(state) {
+        while (state.queues.toServer[0]?.deliveryAt <= state.time) {
+          const message = state.queues.toServer.shift();
+          if (message.channel === "input") {
+            if (message.payload.seq <= state.server.acceptedSeq) continue;
+            state.server.acceptedSeq = message.payload.seq;
+            state.server.move = { ...message.payload.move };
+            if (length(state.server.move)) {
+              if (state.server.approach) { state.server.approach = null; event(state, "Server applied newer movement and cancelled authoritative assisted approach."); }
+              if (state.server.cast) { state.server.cast = null; event(state, "Server applied newer movement and cancelled the authoritative hard cast."); }
+            }
+          } else {
+            const action = message.payload;
+            const supersededByMovement = action.seq < state.server.acceptedSeq && length(state.server.move) > 0;
+            if (action.kind === "MELEE" && supersededByMovement) {
+              sendServerEvent(state, "ACTION_SUPERSEDED", "Server ignored assisted approach superseded by newer manual movement.");
+            } else if (action.kind === "MELEE") {
+              state.server.selection = action.targetId;
+              if (distance(state.server, state.target) <= WORLD.meleeRange) sendServerEvent(state, "MELEE_ACCEPTED", "Authoritative melee hit accepted.");
+              else { state.server.approach = { targetId: action.targetId }; state.server.move = { x: 0, y: 0 }; sendServerEvent(state, "APPROACH_ACCEPTED", "Server accepted assisted approach."); }
+            }
+            if (action.kind === "TARGETED_INSTANT") sendServerEvent(state, "SKILL_ACCEPTED", "Server accepted the targeted skill while movement continued.");
+            if (action.kind === "HARD_CAST") {
+              if (supersededByMovement || length(state.server.move)) sendServerEvent(state, "CAST_REJECTED", "Server rejected hard cast because newer movement owned control.");
+              else { state.server.cast = { point: action.point, remaining: 650 }; sendServerEvent(state, "CAST_ACCEPTED", "Server accepted the locked ground point and hard cast."); }
+            }
+            if (action.kind === "CANCEL") { state.server.approach = null; state.server.cast = null; sendServerEvent(state, "CANCEL_ACCEPTED", "Server applied explicit cancel."); }
+          }
+        }
+      }
+
+      function sendServerEvent(state, kind, message) {
+        send(state, "toClient", "gameplay", { kind, message }, true, 38);
+      }
+
+      function deliverToClient(state) {
+        while (state.queues.toClient[0]?.deliveryAt <= state.time) {
+          const message = state.queues.toClient.shift();
+          if (message.channel === "snapshot") applySnapshot(state, message.payload);
+          else {
+            state.client.cue = message.payload.kind;
+            if (message.payload.kind === "CAST_REJECTED") state.client.cast = null;
+            event(state, message.payload.message);
+          }
+        }
+      }
+
+      function applySnapshot(state, snapshot) {
+        if (snapshot.serverTime <= state.remote.lastSnapshotTime) return;
+        state.remote.lastSnapshotTime = snapshot.serverTime;
+        state.client.pending = state.client.pending.filter(input => input.seq > snapshot.ackSeq);
+        const historyAge = Math.max(0, state.time - snapshot.serverTime);
+        const projected = {
+          x: snapshot.player.x + snapshot.player.move.x * WORLD.speed * historyAge / 1000,
+          y: snapshot.player.y + snapshot.player.move.y * WORLD.speed * historyAge / 1000
+        };
+        const error = { x: projected.x - state.client.x, y: projected.y - state.client.y };
+        const size = length(error);
+        state.metrics.maxCorrection = Math.max(state.metrics.maxCorrection, size);
+        if (state.config.correctionMode !== "none" && size > 1.5) {
+          state.metrics.corrections += 1;
+          if (state.config.correctionMode === "snap" || size > WORLD.correctionSnap) {
+            state.client.x += error.x;
+            state.client.y += error.y;
+            state.client.correction = { x: 0, y: 0 };
+            state.metrics.hardSnaps += 1;
+            event(state, `Large ${Math.round(size)}-unit prediction error snapped to authority.`);
+          } else {
+            state.client.correction.x += error.x;
+            state.client.correction.y += error.y;
+          }
+        }
+        state.remote.snapshots.push({ time: snapshot.serverTime, x: snapshot.remote.x, y: snapshot.remote.y });
+        state.remote.snapshots = state.remote.snapshots.slice(-30);
+      }
+
+      function simulateClient(state, dt) {
+        let vector = state.client.move;
+        if (!length(vector) && state.client.approach) {
+          const gap = distance(state.client, state.target);
+          if (gap <= WORLD.meleeRange) { state.client.approach = null; state.client.cue = "Predicted melee anticipation"; }
+          else vector = unit({ x: state.target.x - state.client.x, y: state.target.y - state.client.y });
+        }
+        const speed = state.client.approach ? WORLD.approachSpeed : WORLD.speed;
+        state.client.x = clamp(state.client.x + vector.x * speed * dt / 1000, 18, WORLD.width - 18);
+        state.client.y = clamp(state.client.y + vector.y * speed * dt / 1000, 18, WORLD.height - 18);
+        if (state.client.cast) {
+          state.client.cast.remaining -= dt;
+          if (state.client.cast.remaining <= 0) { state.client.cast = null; state.client.cue = "Predicted cast complete; awaiting authority"; }
+        }
+        const decay = clamp(dt / WORLD.correctionSmoothMs, 0, 1);
+        state.client.correction.x *= 1 - decay;
+        state.client.correction.y *= 1 - decay;
+      }
+
+      function simulateServerTick(state, dt) {
+        let vector = state.server.move;
+        if (!length(vector) && state.server.approach) {
+          const gap = distance(state.server, state.target);
+          if (gap <= WORLD.meleeRange) {
+            state.server.approach = null;
+            sendServerEvent(state, "MELEE_ACCEPTED", "Authoritative assisted approach reached range and melee landed.");
+          } else vector = unit({ x: state.target.x - state.server.x, y: state.target.y - state.server.y });
+        }
+        const speed = state.server.approach ? WORLD.approachSpeed : WORLD.speed;
+        state.server.x = clamp(state.server.x + vector.x * speed * dt / 1000, 18, WORLD.width - 18);
+        state.server.y = clamp(state.server.y + vector.y * speed * dt / 1000, 18, WORLD.height - 18);
+        if (state.server.cast) {
+          state.server.cast.remaining -= dt;
+          if (state.server.cast.remaining <= 0) { state.server.cast = null; sendServerEvent(state, "CAST_COMPLETE", "Authoritative hard cast completed at the locked point."); }
+        }
+      }
+
+      function remoteTruthAt(time) {
+        return { x: 560 + Math.cos(time / 630) * 105, y: 105 + Math.sin(time / 470) * 54 };
+      }
+
+      function updateRemoteRender(state) {
+        const renderTime = state.time - state.config.interpMs;
+        const snapshots = state.remote.snapshots;
+        if (!snapshots.length) { state.remote.mode = "waiting"; return; }
+        let older = null, newer = null;
+        for (const snapshot of snapshots) {
+          if (snapshot.time <= renderTime) older = snapshot;
+          if (snapshot.time >= renderTime) { newer = snapshot; break; }
+        }
+        if (older && newer && newer.time !== older.time) {
+          const blend = (renderTime - older.time) / (newer.time - older.time);
+          state.remote.rendered = { x: older.x + (newer.x - older.x) * blend, y: older.y + (newer.y - older.y) * blend };
+          state.remote.mode = "interpolating";
+        } else if (older) {
+          const index = snapshots.indexOf(older);
+          const previous = snapshots[Math.max(0, index - 1)];
+          const age = renderTime - older.time;
+          if (previous && older.time > previous.time && age <= state.config.interpMs) {
+            const scale = age / (older.time - previous.time);
+            state.remote.rendered = { x: older.x + (older.x - previous.x) * scale, y: older.y + (older.y - previous.y) * scale };
+            state.remote.mode = "bounded extrapolation";
+          } else { state.remote.rendered = { x: older.x, y: older.y }; state.remote.mode = "frozen awaiting snapshot"; }
+        } else { state.remote.mode = "buffering"; }
+      }
+
+      function emitSnapshot(state) {
+        const bytes = 72 + state.config.visiblePlayers * 28 + state.config.visibleMonsters * 20 + state.config.visibleTransient * 16;
+        const payload = { serverTime: state.time, ackSeq: state.server.acceptedSeq, player: { x: state.server.x, y: state.server.y, move: { ...state.server.move } }, remote: { ...state.remote.truth } };
+        state.metrics.snapshots += 1;
+        send(state, "toClient", "snapshot", payload, false, bytes);
+      }
+
+      function advance(state, duration) {
+        const end = state.time + duration;
+        const serverStep = 1000 / state.config.serverHz;
+        const snapshotStep = 1000 / state.config.snapshotHz;
+        while (state.time < end - .001) {
+          const dt = Math.min(10, end - state.time);
+          state.time += dt;
+          simulateClient(state, dt);
+          sendInput(state, false);
+          deliverToServer(state);
+          while (state.server.nextTickAt <= state.time) {
+            simulateServerTick(state, serverStep);
+            state.server.nextTickAt += serverStep;
+          }
+          state.remote.truth = remoteTruthAt(state.time);
+          while (state.server.nextSnapshotAt <= state.time) {
+            emitSnapshot(state);
+            state.server.nextSnapshotAt += snapshotStep;
+          }
+          deliverToClient(state);
+          updateRemoteRender(state);
+        }
+        event(state, `Advanced ${duration} ms under the ${state.config.rtt} ms RTT profile.`);
+      }
+
+      function setConfig(state, key, value) {
+        state.config[key] = value;
+        state.config.profile = "custom";
+        if (["serverHz", "snapshotHz"].includes(key)) {
+          state.server.nextTickAt = state.time + 1000 / state.config.serverHz;
+          state.server.nextSnapshotAt = state.time;
+        }
+        event(state, `${key} changed to ${value}; this is now a custom profile.`);
+      }
+
+      function applyProfile(state, name) {
+        const config = { ...state.config, ...PROFILES[name], profile: name };
+        const next = initialState(config);
+        next.lastChange = `${PROFILES[name].label} loaded.`;
+        next.events = [`0 ms — ${PROFILES[name].label} loaded`];
+        return next;
+      }
+
+      function reduce(previous, action) {
+        let state = clone(previous);
+        switch (action.type) {
+          case "PROFILE": return applyProfile(state, action.name);
+          case "SET_CONFIG": setConfig(state, action.key, action.value); break;
+          case "MOVE": applyManualMove(state, action.vector); break;
+          case "MELEE": queueMelee(state); break;
+          case "TARGETED_INSTANT": targetedInstant(state); break;
+          case "HARD_CAST": hardCast(state); break;
+          case "CANCEL": cancel(state); break;
+          case "ADVANCE": advance(state, action.ms); break;
+          case "RESET": return initialState(state.config);
+        }
+        return state;
+      }
+
+      function budget(config) {
+        const snapshotBytes = 72 + config.visiblePlayers * 28 + config.visibleMonsters * 20 + config.visibleTransient * 16;
+        const downKBs = (snapshotBytes * config.snapshotHz + 1800) / 1024;
+        const upKBs = (22 * config.inputHz + 600) / 1024;
+        const egressMbps = downKBs * config.players * 8 / 1024;
+        const p95TickMs = 2 + config.players * .105 + config.visibleMonsters * .075 + config.visibleTransient * .035;
+        const p99TickMs = p95TickMs * 1.55;
+        return { snapshotBytes, downKBs, upKBs, egressMbps, p95TickMs, p99TickMs };
+      }
+
+      return Object.freeze({ WORLD, PROFILES, initialState, reduce, budget });
+    })();
+
+    const $ = selector => document.querySelector(selector);
+    const arena = $("#arena");
+    const ctx = arena.getContext("2d");
+    let state = NetworkContractModel.initialState();
+    let scenarioIndex = 0;
+    let scenarioStep = 0;
+
+    const scenarios = [
+      {
+        name: "100 ms override",
+        copy: "Queue a distant melee, let predicted and authoritative assisted approach begin, then press manual movement. Watch the client cancel immediately while the server converges when the newer input arrives.",
+        profile: "target",
+        steps: [
+          ["Queue distant melee", { type: "MELEE" }],
+          ["Let approach travel", { type: "ADVANCE", ms: 350 }],
+          ["Override east", { type: "MOVE", vector: { x: 1, y: 0 } }],
+          ["Deliver cancellation", { type: "ADVANCE", ms: 300 }]
+        ]
+      },
+      {
+        name: "150 ms moving skill",
+        copy: "Move north, trigger a targeted instant skill, and continue. Presentation begins locally; the reliable server result arrives later without stealing movement.",
+        profile: "supported",
+        steps: [
+          ["Start moving north", { type: "MOVE", vector: { x: 0, y: -1 } }],
+          ["Advance movement", { type: "ADVANCE", ms: 250 }],
+          ["Use targeted skill", { type: "TARGETED_INSTANT" }],
+          ["Wait for authority", { type: "ADVANCE", ms: 350 }]
+        ]
+      },
+      {
+        name: "Hard-cast ownership",
+        copy: "Start a stationary ground hard cast, then move before the server round trip completes. Both local prediction and later server authority must end the cast without moving the locked point.",
+        profile: "supported",
+        steps: [
+          ["Lock ground point", { type: "HARD_CAST" }],
+          ["Advance 60 ms", { type: "ADVANCE", ms: 60 }],
+          ["Manual move west", { type: "MOVE", vector: { x: -1, y: 0 } }],
+          ["Converge", { type: "ADVANCE", ms: 420 }]
+        ]
+      },
+      {
+        name: "Loss and correction",
+        copy: "Stress the unreliable streams. Prediction keeps local movement responsive; missing snapshots and inputs surface as correction, bounded remote extrapolation, or freeze—not invented authoritative outcomes.",
+        profile: "stress",
+        steps: [
+          ["Move south", { type: "MOVE", vector: { x: 0, y: 1 } }],
+          ["Advance through loss", { type: "ADVANCE", ms: 1200 }],
+          ["Stop", { type: "MOVE", vector: { x: 0, y: 0 } }],
+          ["Let snapshots recover", { type: "ADVANCE", ms: 900 }]
+        ]
+      },
+      {
+        name: "Capacity staircase",
+        copy: "Compare the same representative interest load at the guaranteed 20-player baseline, the 50-player pre-release validation target, and the 100-player stretch. The worksheet is a budget hypothesis, never proof.",
+        profile: "target",
+        steps: [
+          ["Set 20 players", { type: "SET_CONFIG", key: "players", value: 20 }],
+          ["Set 50 players", { type: "SET_CONFIG", key: "players", value: 50 }],
+          ["Set 100 players", { type: "SET_CONFIG", key: "players", value: 100 }],
+          ["Raise visible monsters", { type: "SET_CONFIG", key: "visibleMonsters", value: 100 }]
+        ]
+      }
+    ];
+
+    function dispatch(action) {
+      state = NetworkContractModel.reduce(state, action);
+      syncControls();
+      render();
+    }
+
+    function formatPosition(entity) { return `${Math.round(entity.x)}, ${Math.round(entity.y)}`; }
+    function stateCard(title, entries) {
+      return `<article class="state-card"><h3>${title}</h3><dl>${entries.map(([key, value]) => `<dt>${key}</dt><dd>${value}</dd>`).join("")}</dl></article>`;
+    }
+
+    function renderState() {
+      const c = state.client, s = state.server;
+      $("#clock").textContent = `${Math.round(state.time)} ms`;
+      $("#last-change").textContent = state.lastChange;
+      $("#state").innerHTML = [
+        stateCard("Predicted player", [["Position", formatPosition(c)], ["Move", `${c.move.x.toFixed(1)}, ${c.move.y.toFixed(1)}`], ["Selection", c.selection || "none"], ["Assisted approach", c.approach ? "predicted" : "none"], ["Hard cast", c.cast ? `${Math.max(0, Math.round(c.cast.remaining))} ms` : "none"], ["Pending inputs", c.pending.length], ["Latest sequence", c.seq]]),
+        stateCard("Authoritative player", [["Position", formatPosition(s)], ["Move", `${s.move.x.toFixed(1)}, ${s.move.y.toFixed(1)}`], ["Selection", s.selection || "none"], ["Assisted approach", s.approach ? "active" : "none"], ["Hard cast", s.cast ? `${Math.max(0, Math.round(s.cast.remaining))} ms` : "none"], ["Accepted sequence", s.acceptedSeq], ["Separation", `${distanceForDisplay(c, s)} units`]]),
+        stateCard("Replication", [["Remote mode", state.remote.mode], ["Remote delay", `${state.config.interpMs} ms`], ["Buffered snapshots", state.remote.snapshots.length], ["To server", state.queues.toServer.length], ["To client", state.queues.toClient.length], ["Dropped packets", state.metrics.dropped], ["Reliable retransmits", state.metrics.retransmits]]),
+        stateCard("Reconciliation", [["Corrections", state.metrics.corrections], ["Hard snaps", state.metrics.hardSnaps], ["Max correction", `${Math.round(state.metrics.maxCorrection)} units`], ["Mode", state.config.correctionMode], ["Input packets", state.metrics.inputPackets], ["Snapshots emitted", state.metrics.snapshots], ["Last cue", c.cue]])
+      ].join("");
+      $("#events").innerHTML = state.events.map(item => `<li>${item}</li>`).join("");
+    }
+
+    function distanceForDisplay(a, b) { return Math.round(Math.hypot(a.x - b.x, a.y - b.y)); }
+
+    function drawGrid() {
+      ctx.clearRect(0, 0, arena.width, arena.height);
+      ctx.fillStyle = "#0b1016"; ctx.fillRect(0, 0, arena.width, arena.height);
+      ctx.strokeStyle = "#172231"; ctx.lineWidth = 1;
+      for (let x = 0; x <= arena.width; x += 46) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, arena.height); ctx.stroke(); }
+      for (let y = 0; y <= arena.height; y += 43) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(arena.width, y); ctx.stroke(); }
+      ctx.fillStyle = "rgba(105,213,181,.04)"; ctx.fillRect(75, 55, 355, 320);
+      ctx.strokeStyle = "rgba(105,213,181,.18)"; ctx.strokeRect(75, 55, 355, 320);
+      ctx.fillStyle = "#64758b"; ctx.font = "12px system-ui"; ctx.fillText("local prediction and authoritative reconciliation", 86, 78);
+    }
+
+    function drawEntity(entity, color, radius, label, outline = false) {
+      ctx.beginPath(); ctx.arc(entity.x, entity.y, radius, 0, Math.PI * 2);
+      if (outline) { ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.stroke(); }
+      else { ctx.fillStyle = color; ctx.fill(); }
+      ctx.fillStyle = color; ctx.font = "12px system-ui"; ctx.fillText(label, entity.x + radius + 7, entity.y + 4);
+    }
+
+    function drawArena() {
+      drawGrid();
+      const predicted = { x: state.client.x + state.client.correction.x, y: state.client.y + state.client.correction.y };
+      ctx.setLineDash([5, 5]); ctx.strokeStyle = "rgba(121,169,255,.55)"; ctx.beginPath(); ctx.moveTo(predicted.x, predicted.y); ctx.lineTo(state.server.x, state.server.y); ctx.stroke(); ctx.setLineDash([]);
+      drawEntity(state.server, "#79a9ff", 15, "authoritative", true);
+      drawEntity(predicted, "#69d5b5", 13, "predicted");
+      drawEntity(state.target, "#c9a36e", 18, "selected enemy");
+      drawEntity(state.remote.truth, "#f08282", 10, "remote truth", true);
+      drawEntity(state.remote.rendered, "#f3c969", 10, "remote rendered");
+      if (state.client.cast) {
+        ctx.strokeStyle = "#69d5b5"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(state.client.cast.point.x, state.client.cast.point.y, 34, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.fillStyle = "#9eabbc"; ctx.font = "12px system-ui";
+      ctx.fillText(`RTT ${state.config.rtt} ms · jitter ${state.config.jitter} ms · loss ${state.config.loss}%`, 18, arena.height - 18);
+    }
+
+    function metricCard(label, value, used, limit) {
+      const ratio = limit ? used / limit : 0;
+      const tone = ratio > 1 ? "bad" : ratio > .8 ? "warn" : "";
+      return `<div class="metric"><span>${label}</span><strong>${value}</strong><div class="budget-bar"><i class="${tone}" style="width:${Math.min(100, ratio * 100)}%"></i></div></div>`;
+    }
+
+    function renderMetrics() {
+      const budget = NetworkContractModel.budget(state.config);
+      const pass = budget.p95TickMs <= 25 && budget.p99TickMs <= 40 && budget.downKBs <= 80 && budget.upKBs <= 15 && (state.config.players !== 50 || budget.egressMbps <= 40);
+      $("#budget-pill").className = `pill ${pass ? "good" : "bad"}`;
+      $("#budget-pill").textContent = pass ? "Inside candidate budget" : "Outside candidate budget";
+      $("#metrics").innerHTML = [
+        metricCard("Estimated tick p95", `${budget.p95TickMs.toFixed(1)} ms`, budget.p95TickMs, 25),
+        metricCard("Estimated tick p99", `${budget.p99TickMs.toFixed(1)} ms`, budget.p99TickMs, 40),
+        metricCard("Per-client downstream", `${budget.downKBs.toFixed(1)} KB/s`, budget.downKBs, 80),
+        metricCard("Per-client upstream", `${budget.upKBs.toFixed(1)} KB/s`, budget.upKBs, 15),
+        metricCard("Server egress", `${budget.egressMbps.toFixed(1)} Mbit/s`, budget.egressMbps, state.config.players === 50 ? 40 : 80),
+        metricCard("Snapshot payload", `${Math.round(budget.snapshotBytes)} bytes`, budget.snapshotBytes, 4000),
+        metricCard("Players in instance", `${state.config.players}`, state.config.players, state.config.players <= 20 ? 20 : state.config.players <= 50 ? 50 : 100),
+        metricCard("Visible replicated entities", `${state.config.visiblePlayers + state.config.visibleMonsters + state.config.visibleTransient}`, state.config.visiblePlayers + state.config.visibleMonsters + state.config.visibleTransient, 180)
+      ].join("");
+      const targetNetwork = state.config.rtt <= 150 && state.config.jitter <= 30 && state.config.loss <= 3;
+      $("#verdict").innerHTML = `<strong>${pass && targetNetwork ? "Candidate remains plausible under this worksheet." : "Candidate requires revision or a failed-profile explanation."}</strong> ${targetNetwork ? "This profile sits within the supported latency envelope." : "This profile exceeds at least one supported-network assumption."} A real Godot transport spike must still measure correction frequency, action rejection, tick duration, packet size, and the Phase 0 player evidence under impairment.`;
+    }
+
+    function syncControls() {
+      const keys = ["rtt", "jitter", "loss", "players", "serverHz", "inputHz", "snapshotHz", "interpMs", "visiblePlayers", "visibleMonsters", "visibleTransient", "correctionMode"];
+      keys.forEach(key => { const input = $(`#${key}`); if (input) input.value = state.config[key]; });
+      ["rtt", "jitter", "loss", "players", "visiblePlayers", "visibleMonsters", "visibleTransient"].forEach(key => {
+        const suffix = key === "rtt" || key === "jitter" ? " ms" : key === "loss" ? "%" : "";
+        $(`#${key}-out`).textContent = `${state.config[key]}${suffix}`;
+      });
+      const profile = NetworkContractModel.PROFILES[state.config.profile];
+      $("#profile-pill").textContent = profile?.label || "Custom profile";
+      $("#profiles").querySelectorAll("button").forEach(button => button.classList.toggle("active", button.dataset.profile === state.config.profile));
+    }
+
+    function renderScenario() {
+      const scenario = scenarios[scenarioIndex];
+      $("#scenario-title").textContent = scenario.name;
+      $("#scenario-copy").textContent = scenario.copy;
+      $("#scenario-next").textContent = scenarioStep < scenario.steps.length ? scenario.steps[scenarioStep][0] : "Case complete";
+      $("#scenario-next").disabled = scenarioStep >= scenario.steps.length;
+      $("#scenario-step").textContent = `${Math.min(scenarioStep, scenario.steps.length)} of ${scenario.steps.length} steps complete`;
+      $("#tabs").querySelectorAll("button").forEach((button, index) => button.classList.toggle("active", index === scenarioIndex));
+    }
+
+    function render() { drawArena(); renderState(); renderMetrics(); renderScenario(); }
+
+    function resetScenario(index = scenarioIndex) {
+      scenarioIndex = index;
+      scenarioStep = 0;
+      state = NetworkContractModel.reduce(NetworkContractModel.initialState(), { type: "PROFILE", name: scenarios[scenarioIndex].profile });
+      syncControls(); render();
+    }
+
+    Object.entries(NetworkContractModel.PROFILES).forEach(([name, profile]) => {
+      const button = document.createElement("button"); button.className = "btn"; button.dataset.profile = name; button.textContent = profile.label;
+      button.addEventListener("click", () => dispatch({ type: "PROFILE", name })); $("#profiles").append(button);
+    });
+    scenarios.forEach((scenario, index) => {
+      const button = document.createElement("button"); button.className = "btn"; button.textContent = scenario.name;
+      button.addEventListener("click", () => resetScenario(index)); $("#tabs").append(button);
+    });
+
+    ["rtt", "jitter", "loss", "players", "serverHz", "inputHz", "snapshotHz", "interpMs", "visiblePlayers", "visibleMonsters", "visibleTransient", "correctionMode"].forEach(key => {
+      $(`#${key}`).addEventListener("input", event => dispatch({ type: "SET_CONFIG", key, value: key === "correctionMode" ? event.target.value : Number(event.target.value) }));
+    });
+    $(".actions").addEventListener("click", event => {
+      const action = event.target.closest("[data-action]")?.dataset.action;
+      const actions = {
+        "move-n": { type: "MOVE", vector: { x: 0, y: -1 } }, "move-e": { type: "MOVE", vector: { x: 1, y: 0 } },
+        "move-s": { type: "MOVE", vector: { x: 0, y: 1 } }, "move-w": { type: "MOVE", vector: { x: -1, y: 0 } },
+        stop: { type: "MOVE", vector: { x: 0, y: 0 } }, melee: { type: "MELEE" }, instant: { type: "TARGETED_INSTANT" },
+        "hard-cast": { type: "HARD_CAST" }, cancel: { type: "CANCEL" }, "advance-100": { type: "ADVANCE", ms: 100 },
+        "advance-500": { type: "ADVANCE", ms: 500 }, "advance-1000": { type: "ADVANCE", ms: 1000 }, reset: { type: "RESET" }
+      };
+      if (actions[action]) dispatch(actions[action]);
+    });
+    $("#scenario-next").addEventListener("click", () => {
+      const step = scenarios[scenarioIndex].steps[scenarioStep];
+      if (!step) return;
+      dispatch(step[1]); scenarioStep += 1; renderScenario();
+    });
+    $("#scenario-restart").addEventListener("click", () => resetScenario());
+
+    const pressed = new Set();
+    function movementVector() { return { x: (pressed.has("d") ? 1 : 0) - (pressed.has("a") ? 1 : 0), y: (pressed.has("s") ? 1 : 0) - (pressed.has("w") ? 1 : 0) }; }
+    window.addEventListener("keydown", event => { const key = event.key.toLowerCase(); if (["w", "a", "s", "d"].includes(key)) { event.preventDefault(); pressed.add(key); dispatch({ type: "MOVE", vector: movementVector() }); } });
+    window.addEventListener("keyup", event => { const key = event.key.toLowerCase(); if (["w", "a", "s", "d"].includes(key)) { pressed.delete(key); dispatch({ type: "MOVE", vector: movementVector() }); } });
+
+    syncControls(); resetScenario(0);
+  </script>
+</body>
+</html>
