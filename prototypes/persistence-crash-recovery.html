@@ -1,0 +1,800 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PROTOTYPE — Persistence &amp; Crash-Recovery Lab</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0d1117;
+      --panel: #151b23;
+      --panel-2: #1b2430;
+      --line: #303b49;
+      --text: #edf2f7;
+      --muted: #9eacbb;
+      --accent: #d6a85f;
+      --green: #78c89a;
+      --red: #ef8f86;
+      --blue: #79bde8;
+      --violet: #b9a2ef;
+      --amber: #efc16d;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 12% -5%, rgba(66, 99, 124, .22), transparent 30%),
+        radial-gradient(circle at 88% 0, rgba(113, 82, 43, .16), transparent 28%),
+        var(--bg);
+      color: var(--text);
+      font: 15px/1.46 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    button { font: inherit; color: inherit; }
+    .page { width: min(1500px, 100%); margin: 0 auto; padding: 24px; }
+    .eyebrow { color: var(--accent); font-size: 12px; font-weight: 850; letter-spacing: .13em; text-transform: uppercase; }
+    h1 { margin: 5px 0 8px; font-size: clamp(29px, 4vw, 45px); line-height: 1.06; }
+    h2, h3, h4 { margin: 0; }
+    .intro { max-width: 1110px; margin: 0 0 18px; color: var(--muted); font-size: 16px; }
+    .question {
+      margin-bottom: 18px;
+      padding: 13px 15px;
+      border-left: 4px solid var(--accent);
+      background: rgba(214, 168, 95, .075);
+    }
+    .question strong { color: var(--accent); }
+    .layout { display: grid; grid-template-columns: minmax(650px, 1.35fr) minmax(360px, .65fr); gap: 16px; }
+    .panel { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+    .panel-head h2, .panel-head h3 { font-size: 16px; }
+    .small { color: var(--muted); font-size: 12px; }
+    .pill { padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; }
+    .pill.good { border-color: #3d7353; color: #9addb3; background: rgba(75, 139, 96, .12); }
+    .pill.warn { border-color: #806439; color: #f2ca7c; background: rgba(137, 99, 41, .13); }
+    .pill.bad { border-color: #814d49; color: #f2a8a1; background: rgba(139, 70, 64, .13); }
+
+    .state-wrap { padding: 14px; }
+    .state-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .state-card { min-height: 148px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #111820; }
+    .state-card h3 { margin-bottom: 8px; color: var(--accent); font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
+    .state-grid { display: grid; grid-template-columns: 122px 1fr; gap: 5px 8px; margin: 0; font-size: 13px; }
+    .state-grid dt { color: var(--muted); }
+    .state-grid dd { margin: 0; font-weight: 680; overflow-wrap: anywhere; }
+    .good { color: var(--green); }
+    .warn { color: var(--amber); }
+    .bad { color: var(--red); }
+    .blue { color: var(--blue); }
+    .violet { color: var(--violet); }
+    .last-change { margin: 11px 0 0; padding: 9px 10px; border-left: 3px solid var(--blue); background: rgba(68, 125, 160, .1); color: #cde5f4; font-size: 13px; }
+
+    .actions { padding: 14px; }
+    .action-group { margin-bottom: 13px; }
+    .action-group:last-child { margin-bottom: 0; }
+    .action-group h3 { margin-bottom: 7px; color: var(--muted); font-size: 12px; letter-spacing: .07em; text-transform: uppercase; }
+    .buttons { display: flex; flex-wrap: wrap; gap: 7px; }
+    .btn {
+      padding: 8px 10px;
+      border: 1px solid #465464;
+      border-radius: 8px;
+      background: var(--panel-2);
+      cursor: pointer;
+    }
+    .btn:hover { border-color: #8795a5; }
+    .btn.primary { border-color: var(--accent); background: #5d4928; }
+    .btn.danger { color: #ffc2bc; border-color: #8a504b; background: #302022; }
+    .btn.safe { color: #b9e7c9; border-color: #49745a; background: #17271e; }
+    .btn:disabled { opacity: .42; cursor: not-allowed; }
+
+    .log { max-height: 300px; margin: 0; padding: 12px 14px 12px 34px; overflow: auto; color: var(--muted); font-size: 12px; }
+    .log li { margin: 5px 0; }
+    .log li:first-child { color: var(--text); }
+
+    .walkthroughs { margin-top: 16px; }
+    .tabs { display: flex; gap: 5px; padding: 11px 12px 0; overflow-x: auto; }
+    .tab { flex: 0 0 auto; padding: 8px 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); cursor: pointer; }
+    .tab.active { border-color: var(--accent); color: var(--text); }
+    .scenario { padding: 14px; }
+    .scenario p { max-width: 1050px; margin: 5px 0 12px; color: var(--muted); }
+    .steps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+    .decision-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
+    .content { padding: 14px; }
+    .content p { margin: 0 0 10px; color: var(--muted); }
+    .content ul, .content ol { margin: 8px 0 0; padding-left: 20px; }
+    .content li { margin: 7px 0; }
+    .content strong { color: var(--text); }
+    .boundary-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .boundary-table th, .boundary-table td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .boundary-table th { color: var(--muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+    .boundary-table tr:last-child td { border-bottom: 0; }
+    .full { grid-column: 1 / -1; }
+    .footer-note { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); font-size: 12px; }
+
+    @media (max-width: 1060px) {
+      .layout, .decision-grid { grid-template-columns: 1fr; }
+      .full { grid-column: auto; }
+    }
+    @media (max-width: 700px) {
+      .page { padding: 14px; }
+      .state-cards { grid-template-columns: 1fr; }
+      .state-grid { grid-template-columns: 105px 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div class="eyebrow">Throwaway prototype — do not ship</div>
+    <h1>Persistence &amp; crash-recovery lab</h1>
+    <p class="intro">Drive one admitted character through pickups, refinement, combat checkpoints, Safe Logout, Map Handoff, failover, and stale-writer attempts. Every click exposes what is live, what is durably acknowledged, and what a crash is permitted to erase.</p>
+    <div class="question"><strong>Question:</strong> Does a hybrid model—synchronous typed Durable Commands for possessions and irreversible choices, plus bounded monotonic Progression Checkpoints for continuous combat—preserve every acknowledged item, Gold, Skill, Reset, and refinement result without demanding a database write for every kill?</div>
+
+    <section class="layout">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Full relevant state</h2>
+          <span id="safety-pill" class="pill">Evaluating</span>
+        </div>
+        <div class="state-wrap">
+          <div id="state-cards" class="state-cards"></div>
+          <div id="last-change" class="last-change"></div>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <div class="panel-head"><h2>Event trail</h2><button class="btn danger" data-action="RESET" type="button">Reset lab</button></div>
+        <ol id="event-log" class="log"></ol>
+      </aside>
+    </section>
+
+    <section class="panel" style="margin-top:16px">
+      <div class="panel-head"><h2>Free play</h2><span class="small">Illegal or unsafe actions remain clickable so the model can reject them visibly</span></div>
+      <div class="actions">
+        <div class="action-group">
+          <h3>Continuous combat</h3>
+          <div class="buttons">
+            <button class="btn" data-action="EARN_PROGRESS" type="button">Clear pack: +120 XP, +1 Skill Access</button>
+            <button class="btn safe" data-action="CHECKPOINT" type="button">Commit Progression Checkpoint</button>
+            <button class="btn" data-action="ADVANCE_MINUTE" type="button">Advance 1 minute</button>
+            <button class="btn danger" data-action="CRASH_MAP" type="button">Crash Map Instance</button>
+            <button class="btn safe" data-action="ACTIVATE_RECOVERY" type="button">Activate Recovery Admission</button>
+          </div>
+        </div>
+        <div class="action-group">
+          <h3>Ground Drop pickup</h3>
+          <div class="buttons">
+            <button class="btn" data-action="SPAWN_DROP" type="button">Generate Ground Drop</button>
+            <button class="btn" data-action="BEGIN_PICKUP" type="button">Request pickup</button>
+            <button class="btn primary" data-action="COMMIT_LOSE_REPLY" type="button">Commit, then lose reply</button>
+            <button class="btn safe" data-action="RETRY_SAME" type="button">Retry same operation ID</button>
+            <button class="btn danger" data-action="RETRY_NEW" type="button">Retry with new operation ID</button>
+          </div>
+        </div>
+        <div class="action-group">
+          <h3>Irreversible durable choices</h3>
+          <div class="buttons">
+            <button class="btn" data-action="BEGIN_REFINE" type="button">Request +11 refinement</button>
+            <button class="btn primary" data-action="COMMIT_LOSE_REPLY" type="button">Commit, then lose reply</button>
+            <button class="btn safe" data-action="RETRY_SAME" type="button">Retry same operation ID</button>
+            <button class="btn danger" data-action="STALE_WRITE" type="button">Submit stale-authority mutation</button>
+          </div>
+        </div>
+        <div class="action-group">
+          <h3>Session boundaries</h3>
+          <div class="buttons">
+            <button class="btn" data-action="PREPARE_HANDOFF" type="button">Prepare Map Handoff</button>
+            <button class="btn safe" data-action="COMMIT_HANDOFF" type="button">Checkpoint + commit handoff</button>
+            <button class="btn safe" data-action="SAFE_LOGOUT" type="button">Commit Safe Logout</button>
+            <button class="btn danger" data-action="DATABASE_OUTAGE" type="button">Lose durable quorum</button>
+            <button class="btn safe" data-action="RESTORE_QUORUM" type="button">Restore durable quorum</button>
+          </div>
+        </div>
+        <div class="action-group">
+          <h3>Database disaster</h3>
+          <div class="buttons">
+            <button class="btn danger" data-action="PRIMARY_CRASH" type="button">Crash primary + promote synchronous copy</button>
+            <button class="btn danger" data-action="BACKUP_ONLY_RESTORE" type="button">Try backup-only restore</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel walkthroughs">
+      <div class="panel-head"><h2>Guided failure cases</h2><span class="small">Each tab resets to a known starting state</span></div>
+      <div id="tabs" class="tabs"></div>
+      <div class="scenario">
+        <h3 id="scenario-title"></h3>
+        <p id="scenario-copy"></p>
+        <div class="steps">
+          <button id="scenario-next" class="btn primary" type="button"></button>
+          <button id="scenario-restart" class="btn" type="button">Restart case</button>
+          <span id="step-status" class="small"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="decision-grid">
+      <div class="panel">
+        <div class="panel-head"><h2>Candidate boundary</h2><span class="pill good">Hybrid</span></div>
+        <div class="content">
+          <ul>
+            <li><strong>Durable Command:</strong> synchronous transaction before the result is shown for pickup, sale, purchase, Skill learning, Mentor unlock purchase, equipment change, Death Loss, refinement, Reset, Safe Logout, and Map Handoff.</li>
+            <li><strong>Progression Checkpoint:</strong> monotonic aggregate delta for Experience and kill-driven Skill Access Progress every 60 seconds, plus forced settlement at Safe Logout, transfer, drain, and cutover.</li>
+            <li><strong>Live only:</strong> position during unsafe play, Health, Mana, temporary effects, summons, combat targets, and uncollected Ground Drops.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Candidate storage shape</h2><span class="pill">Not full event sourcing</span></div>
+        <div class="content">
+          <ul>
+            <li>Normalized current character, inventory, equipment, Skill, Reset, and wallet state remains authoritative.</li>
+            <li>Gold and irreversible economy mutations also append immutable ledger/audit entries in the same PostgreSQL transaction.</li>
+            <li>Permanent compact operation receipts make acknowledged Durable Commands replay-safe for the lifetime of persistent data.</li>
+            <li>Progression Checkpoints retain only the last accepted authority generation and sequence; older or duplicate checkpoints cannot move state backward.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Candidate failure budget</h2><span class="pill warn">Evidence gate</span></div>
+        <div class="content">
+          <ul>
+            <li>Checkpoint target: every 60 seconds. A map stops granting new progression once the last acknowledged checkpoint is four minutes old.</li>
+            <li>A crash may erase only the pending continuous-progress buffer; the design ceiling remains below five minutes.</li>
+            <li>Critical acknowledgement requires synchronous durable quorum. If quorum is unavailable, economy mutations, Safe Logout, and handoff fail closed.</li>
+            <li>Backups and point-in-time recovery remain mandatory, but never substitute for the synchronous copy that protects acknowledged transactions.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel full">
+        <div class="panel-head"><h2>Operation classes and recovery promise</h2><span class="small">What the implementation later has to prove</span></div>
+        <div class="content" style="padding:0">
+          <table class="boundary-table">
+            <thead><tr><th>Class</th><th>Examples</th><th>Acknowledgement</th><th>Retry and ordering</th><th>Crash recovery</th></tr></thead>
+            <tbody>
+              <tr><td class="good">Durable Command</td><td>Pickup, Gold spend, Skill learn, refinement, Reset, Death Loss</td><td>Only after one Nakama-owned PostgreSQL transaction reaches synchronous durable quorum</td><td>Permanent operation receipt; exact prior result on same ID; authority generation + expected version reject stale writers</td><td>No acknowledged loss or duplication</td></tr>
+              <tr><td class="blue">Progression Checkpoint</td><td>Experience and kill-driven Skill Access Progress</td><td>Periodic; the client may see pending progress marked as not yet durable</td><td>Authority generation + monotonic checkpoint sequence; duplicates and older sequence are no-ops</td><td>Lose only progress since last acknowledged checkpoint, always under five minutes</td></tr>
+              <tr><td class="violet">Boundary Commit</td><td>Safe Logout, Map Handoff, drain, Content Cutover</td><td>Forced checkpoint and boundary mutation commit together before authority ends</td><td>One operation ID; query an unknown result; never guess or create a competing boundary</td><td>Recover the committed side only</td></tr>
+              <tr><td class="warn">Live Map State</td><td>Ground Drops, casts, temporary effects, summons, current combat</td><td>Never promised durable until converted by a Durable Command</td><td>Owned by one admitted authority generation</td><td>Ends with failed authority and is not reconstructed</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <div class="footer-note"><strong>Prototype assumption:</strong> the synchronous copy represents a separate failure domain whose exact managed-PostgreSQL topology is chosen later. The operational ticket must prove failover and a four-hour restoration drill; this prototype decides the semantic contract, not the vendor.</div>
+  </main>
+
+  <script>
+    const PersistenceModel = (() => {
+      const clone = value => structuredClone(value);
+      const append = (state, message) => {
+        state.lastChange = message;
+        state.log.unshift(`[${String(state.nowMinutes).padStart(2, "0")}:00] ${message}`);
+        state.log = state.log.slice(0, 60);
+      };
+      const canCommit = state => state.database.primary !== "down" && state.database.syncCopy === "up";
+      const nextLsn = state => {
+        state.database.commitLsn += 1;
+        state.database.syncLsn = state.database.commitLsn;
+        return state.database.commitLsn;
+      };
+      const findReceipt = (state, operationId) => state.receipts.find(receipt => receipt.operationId === operationId);
+
+      function initialState() {
+        return {
+          nowMinutes: 0,
+          authority: { instance: "map-2-a", generation: 7, phase: "Admitted", healthy: true },
+          durable: {
+            version: 12,
+            experience: 12400,
+            skillAccess: 18,
+            gold: 900,
+            jewels: 2,
+            item: { id: "sword-44", refinement: 10 },
+            pickedItems: [],
+            map: "Map 2",
+            anchor: "Primary Hub"
+          },
+          progression: { pendingExperience: 0, pendingSkillAccess: 0, checkpointSequence: 31, lastAcknowledgedMinute: 0, grantsEnabled: true },
+          drops: [],
+          pendingOperation: null,
+          handoff: { phase: "None", destination: null },
+          receipts: [],
+          database: { primary: "up", syncCopy: "up", commitLsn: 480, syncLsn: 480, backupLsn: 472 },
+          rejectedWrites: 0,
+          lostContinuousProgress: 0,
+          lastChange: "Known starting state: one admitted character, healthy durable quorum, no pending operation.",
+          log: ["[00:00] Lab reset to a known starting state."]
+        };
+      }
+
+      function settleCheckpoint(state, reason) {
+        if (!canCommit(state)) {
+          append(state, `${reason} could not checkpoint: synchronous durable quorum is unavailable.`);
+          return false;
+        }
+        const gainedXp = state.progression.pendingExperience;
+        const gainedSkill = state.progression.pendingSkillAccess;
+        state.durable.experience += gainedXp;
+        state.durable.skillAccess += gainedSkill;
+        state.progression.pendingExperience = 0;
+        state.progression.pendingSkillAccess = 0;
+        state.progression.checkpointSequence += 1;
+        state.progression.lastAcknowledgedMinute = state.nowMinutes;
+        state.progression.grantsEnabled = true;
+        state.durable.version += 1;
+        nextLsn(state);
+        append(state, `${reason} committed checkpoint ${state.progression.checkpointSequence}: +${gainedXp} XP and +${gainedSkill} Skill Access.`);
+        return true;
+      }
+
+      function commitPending(state, loseReply) {
+        const operation = state.pendingOperation;
+        if (!operation) {
+          append(state, "No Durable Command is waiting to commit.");
+          return;
+        }
+        const existing = findReceipt(state, operation.id);
+        if (existing) {
+          state.pendingOperation = null;
+          append(state, `Operation ${operation.id} returned its stored result: ${existing.result}. No mutation ran twice.`);
+          return;
+        }
+        if (!canCommit(state)) {
+          append(state, `Operation ${operation.id} failed closed before acknowledgement: synchronous durable quorum is unavailable.`);
+          return;
+        }
+
+        let result;
+        if (operation.type === "pickup") {
+          const drop = state.drops.find(candidate => candidate.id === operation.subjectId);
+          if (!drop || drop.status === "consumed") {
+            state.rejectedWrites += 1;
+            state.pendingOperation = null;
+            append(state, `Pickup ${operation.id} rejected: its Ground Drop is absent or already consumed.`);
+            return;
+          }
+          drop.status = "consumed";
+          state.durable.pickedItems.push({ id: drop.itemId, sourceDropId: drop.id });
+          result = `${drop.itemId} entered inventory exactly once`;
+        } else if (operation.type === "refine") {
+          if (state.durable.jewels < 1 || state.durable.gold < 100 || state.durable.item.refinement !== 10) {
+            state.rejectedWrites += 1;
+            state.pendingOperation = null;
+            append(state, `Refinement ${operation.id} rejected: preconditions or expected version no longer match.`);
+            return;
+          }
+          state.durable.jewels -= 1;
+          state.durable.gold -= 100;
+          state.durable.item.refinement = 11;
+          result = "jewel and 100 Gold consumed; sword advanced to +11";
+        }
+
+        state.durable.version += 1;
+        const lsn = nextLsn(state);
+        state.receipts.push({ operationId: operation.id, type: operation.type, result, lsn });
+        if (loseReply) {
+          operation.status = "Unknown after timeout";
+          append(state, `${operation.id} committed at durable LSN ${lsn}, but the reply was lost. The caller must query or retry this same ID.`);
+        } else {
+          state.pendingOperation = null;
+          append(state, `${operation.id} acknowledged: ${result}.`);
+        }
+      }
+
+      function reduce(inputState, action) {
+        if (action.type === "RESET") return initialState();
+        const state = clone(inputState);
+
+        switch (action.type) {
+          case "EARN_PROGRESS": {
+            if (state.authority.phase !== "Admitted" || !state.authority.healthy) {
+              append(state, "Progress rejected: no healthy Admitted authority exists.");
+              break;
+            }
+            if (!state.progression.grantsEnabled) {
+              append(state, "Progress rejected: the four-minute checkpoint guard has stopped new reward-bearing combat.");
+              break;
+            }
+            state.progression.pendingExperience += 120;
+            state.progression.pendingSkillAccess += 1;
+            append(state, "+120 XP and +1 Skill Access are visible but still pending the next Progression Checkpoint.");
+            break;
+          }
+          case "ADVANCE_MINUTE": {
+            state.nowMinutes += 1;
+            const age = state.nowMinutes - state.progression.lastAcknowledgedMinute;
+            if (age >= 4 && state.authority.phase === "Admitted") {
+              state.progression.grantsEnabled = false;
+              append(state, `Time advanced. Last acknowledged checkpoint is ${age} minutes old, so new progression grants are stopped before the five-minute ceiling.`);
+            } else {
+              append(state, `Time advanced one minute. Latest acknowledged checkpoint age: ${age} minute(s).`);
+            }
+            break;
+          }
+          case "CHECKPOINT":
+            settleCheckpoint(state, "Periodic Progression Checkpoint");
+            break;
+          case "SPAWN_DROP": {
+            const id = `drop-${state.drops.length + 1}`;
+            state.drops.push({ id, itemId: `loot-${state.drops.length + 1}`, status: "live" });
+            append(state, `${id} exists only as Live Map State. Nothing is durable until pickup commits.`);
+            break;
+          }
+          case "BEGIN_PICKUP": {
+            if (state.pendingOperation) {
+              append(state, `Cannot start pickup while ${state.pendingOperation.id} has an unresolved outcome.`);
+              break;
+            }
+            const drop = state.drops.find(candidate => candidate.status === "live");
+            if (!drop) {
+              append(state, "No live Ground Drop is available to pick up.");
+              break;
+            }
+            drop.status = "pickup pending";
+            state.pendingOperation = { id: `pickup-${drop.id}`, type: "pickup", subjectId: drop.id, status: "Prepared" };
+            append(state, `${state.pendingOperation.id} prepared. The Ground Drop is pending, not yet inventory.`);
+            break;
+          }
+          case "BEGIN_REFINE": {
+            if (state.pendingOperation) {
+              append(state, `Cannot start refinement while ${state.pendingOperation.id} has an unresolved outcome.`);
+              break;
+            }
+            state.pendingOperation = { id: "refine-sword-44-v10", type: "refine", subjectId: "sword-44", status: "Prepared" };
+            append(state, "Refinement prepared with expected item state +10. No jewel, Gold, or item state changed yet.");
+            break;
+          }
+          case "COMMIT_LOSE_REPLY":
+            commitPending(state, true);
+            break;
+          case "RETRY_SAME": {
+            if (!state.pendingOperation) {
+              append(state, "No unknown operation exists to retry.");
+              break;
+            }
+            commitPending(state, false);
+            break;
+          }
+          case "RETRY_NEW": {
+            if (!state.pendingOperation) {
+              append(state, "No unknown operation exists. A new operation would be unrelated, not a retry.");
+              break;
+            }
+            const original = state.pendingOperation;
+            if (original.type === "pickup" && state.drops.find(drop => drop.id === original.subjectId)?.status === "consumed") {
+              state.rejectedWrites += 1;
+              append(state, `A new operation ID cannot recollect ${original.subjectId}; the durable source-drop uniqueness check rejects it. The original outcome remains queryable.`);
+            } else {
+              state.rejectedWrites += 1;
+              append(state, "New operation ID rejected while the prior outcome is unresolved. Query or retry the original ID first.");
+            }
+            break;
+          }
+          case "STALE_WRITE":
+            state.rejectedWrites += 1;
+            append(state, `Mutation from authority generation ${state.authority.generation - 1} rejected before touching Durable Character State.`);
+            break;
+          case "PREPARE_HANDOFF": {
+            if (state.authority.phase !== "Admitted") {
+              append(state, "Map Handoff cannot prepare without one healthy Admitted source authority.");
+              break;
+            }
+            if (state.pendingOperation) {
+              append(state, `Map Handoff blocked until ${state.pendingOperation.id} has a known durable outcome.`);
+              break;
+            }
+            state.handoff = { phase: "Preparing", destination: "map-1-b" };
+            state.authority.phase = "Transferring";
+            append(state, "Destination reserved. Source remains authoritative while Map Handoff is Preparing.");
+            break;
+          }
+          case "COMMIT_HANDOFF": {
+            if (state.handoff.phase !== "Preparing") {
+              append(state, "No Preparing Map Handoff exists to commit.");
+              break;
+            }
+            if (!settleCheckpoint(state, "Map Handoff boundary")) break;
+            state.handoff.phase = "Committed";
+            state.durable.map = "Map 1";
+            state.durable.anchor = "Primary Hub";
+            state.durable.version += 1;
+            state.authority = { instance: "none until redemption", generation: state.authority.generation + 1, phase: "Transferring", healthy: false };
+            nextLsn(state);
+            append(state, "Map Handoff committed atomically. Source is fenced forever; only destination redemption or destination Recovery Admission may follow.");
+            break;
+          }
+          case "SAFE_LOGOUT": {
+            if (state.authority.phase !== "Admitted") {
+              append(state, "Safe Logout rejected: the character is not in one Admitted authority phase.");
+              break;
+            }
+            if (state.pendingOperation) {
+              append(state, `Safe Logout blocked until ${state.pendingOperation.id} has a known result.`);
+              break;
+            }
+            if (!settleCheckpoint(state, "Safe Logout boundary")) break;
+            state.durable.version += 1;
+            state.authority.phase = "Logged out";
+            state.authority.healthy = false;
+            nextLsn(state);
+            append(state, "Safe Logout committed. Only now may Map Admission and Gameplay Session end.");
+            break;
+          }
+          case "DATABASE_OUTAGE":
+            state.database.syncCopy = "unavailable";
+            append(state, "Synchronous durable quorum lost. Live simulation may remain briefly, but Durable Commands and authority-ending commits fail closed.");
+            break;
+          case "RESTORE_QUORUM":
+            state.database.primary = "up";
+            state.database.syncCopy = "up";
+            state.database.syncLsn = state.database.commitLsn;
+            append(state, "Synchronous durable quorum restored at the current committed LSN.");
+            break;
+          case "PRIMARY_CRASH": {
+            if (state.database.syncCopy !== "up" || state.database.syncLsn !== state.database.commitLsn) {
+              state.database.primary = "down";
+              append(state, "Primary crashed, but no current synchronous copy can be promoted. Critical writes remain unavailable.");
+              break;
+            }
+            state.database.primary = "up (promoted sync copy)";
+            append(state, `Primary crashed. The synchronous copy was promoted at LSN ${state.database.syncLsn}; every acknowledged Durable Command remains present.`);
+            break;
+          }
+          case "BACKUP_ONLY_RESTORE": {
+            const missing = state.database.commitLsn - state.database.backupLsn;
+            state.rejectedWrites += 1;
+            append(state, `Backup-only restore rejected as the acknowledgement source: backup is ${missing} durable commit(s) behind and would lose acknowledged results.`);
+            break;
+          }
+          case "CRASH_MAP": {
+            const lostXp = state.progression.pendingExperience;
+            const lostSkill = state.progression.pendingSkillAccess;
+            state.lostContinuousProgress += lostXp;
+            state.progression.pendingExperience = 0;
+            state.progression.pendingSkillAccess = 0;
+            state.drops = [];
+            state.pendingOperation = null;
+            const wasCommitted = state.handoff.phase === "Committed";
+            state.authority.healthy = false;
+            state.authority.phase = "Recovering";
+            state.handoff.destination = wasCommitted ? "map-1 recovery" : "current Map recovery";
+            append(state, `Map Instance failed. Lost ${lostXp} pending XP and ${lostSkill} pending Skill Access; all Ground Drops ended. Durable state and receipts survived.`);
+            break;
+          }
+          case "ACTIVATE_RECOVERY": {
+            if (state.authority.phase !== "Recovering" && state.handoff.phase !== "Committed") {
+              append(state, "No failed authority or committed destination requires Recovery Admission.");
+              break;
+            }
+            const mapPrefix = state.durable.map === "Map 1" ? "map-1" : "map-2";
+            state.authority = { instance: `${mapPrefix}-recovery`, generation: state.authority.generation + 1, phase: "Admitted", healthy: true };
+            state.handoff = { phase: "Redeemed by recovery", destination: state.authority.instance };
+            state.progression.lastAcknowledgedMinute = state.nowMinutes;
+            state.progression.grantsEnabled = true;
+            append(state, `Recovery Admission activated at ${state.durable.map} Primary Hub from Durable Character State version ${state.durable.version}.`);
+            break;
+          }
+          default:
+            append(state, `Unknown action ${action.type} ignored.`);
+        }
+        return state;
+      }
+
+      return { initialState, reduce };
+    })();
+
+    const scenarios = [
+      {
+        title: "Reply lost after pickup commit",
+        copy: "The database commits a Ground Drop pickup, then the reply disappears. Watch inventory and the permanent operation receipt while the caller resolves the unknown result.",
+        steps: [
+          ["SPAWN_DROP", "Generate one live Ground Drop"],
+          ["BEGIN_PICKUP", "Prepare pickup with one operation ID"],
+          ["COMMIT_LOSE_REPLY", "Commit atomically, then lose the reply"],
+          ["RETRY_SAME", "Retry the same operation ID"],
+          ["CRASH_MAP", "Crash the Map Instance"],
+          ["ACTIVATE_RECOVERY", "Recover from acknowledged Durable Character State"]
+        ]
+      },
+      {
+        title: "Dangerous new-ID retry",
+        copy: "A timeout does not authorize a fresh operation. The source Ground Drop has a durable uniqueness boundary, while the original operation receipt remains the only safe answer.",
+        steps: [
+          ["SPAWN_DROP", "Generate Ground Drop"],
+          ["BEGIN_PICKUP", "Request pickup"],
+          ["COMMIT_LOSE_REPLY", "Commit and lose reply"],
+          ["RETRY_NEW", "Try a new operation ID"],
+          ["RETRY_SAME", "Return to the original operation ID"]
+        ]
+      },
+      {
+        title: "Bounded combat-progress loss",
+        copy: "Continuous combat can advance in memory between checkpoints. The four-minute guard stops new grants before the five-minute catastrophic-loss ceiling is threatened.",
+        steps: [
+          ["EARN_PROGRESS", "Clear one pack"],
+          ["CHECKPOINT", "Acknowledge the first checkpoint"],
+          ["EARN_PROGRESS", "Clear another pack into the pending buffer"],
+          ["ADVANCE_MINUTE", "Advance one minute"],
+          ["ADVANCE_MINUTE", "Advance a second minute"],
+          ["CRASH_MAP", "Crash before the next checkpoint"],
+          ["ACTIVATE_RECOVERY", "Recover the last acknowledged checkpoint"]
+        ]
+      },
+      {
+        title: "Atomic refinement under timeout",
+        copy: "The jewel, Gold, item version, result, audit entry, and operation receipt change in one transaction. A lost reply cannot consume twice or roll again.",
+        steps: [
+          ["BEGIN_REFINE", "Prepare +10 → +11 refinement"],
+          ["COMMIT_LOSE_REPLY", "Commit result, then lose reply"],
+          ["RETRY_SAME", "Retry the same operation ID"],
+          ["STALE_WRITE", "Try an older authority generation"]
+        ]
+      },
+      {
+        title: "Handoff crash boundary",
+        copy: "Pending progression settles before Map Handoff commit. After commit the source is fenced; a crash can lead only to the committed destination Map's Primary Hub.",
+        steps: [
+          ["EARN_PROGRESS", "Earn pending combat progress"],
+          ["PREPARE_HANDOFF", "Reserve destination; source still owns authority"],
+          ["COMMIT_HANDOFF", "Checkpoint and commit the one-way boundary"],
+          ["CRASH_MAP", "Lose the destination connection or source process"],
+          ["ACTIVATE_RECOVERY", "Activate destination Recovery Admission"]
+        ]
+      },
+      {
+        title: "Safe Logout cannot lie",
+        copy: "When durable quorum is absent, Safe Logout does not end authority. Once quorum returns, pending progress and the logout boundary commit before the session ends.",
+        steps: [
+          ["EARN_PROGRESS", "Earn pending progress"],
+          ["DATABASE_OUTAGE", "Lose synchronous durable quorum"],
+          ["SAFE_LOGOUT", "Attempt Safe Logout"],
+          ["RESTORE_QUORUM", "Restore quorum"],
+          ["SAFE_LOGOUT", "Commit Safe Logout"]
+        ]
+      },
+      {
+        title: "Backups are not acknowledgement",
+        copy: "A synchronous copy can take over at the exact committed position. An older backup remains vital for disaster recovery but cannot prove zero loss for acknowledged possessions.",
+        steps: [
+          ["BEGIN_REFINE", "Prepare an irreversible transaction"],
+          ["COMMIT_LOSE_REPLY", "Commit through synchronous quorum"],
+          ["PRIMARY_CRASH", "Promote the synchronous copy"],
+          ["RETRY_SAME", "Recover the exact prior result"],
+          ["BACKUP_ONLY_RESTORE", "Compare an older backup-only restore"]
+        ]
+      },
+      {
+        title: "Uncollected drop dies with authority",
+        copy: "A Ground Drop is not an inventory record. If its Map Instance fails before pickup commits, recovery deliberately does not recreate it.",
+        steps: [
+          ["SPAWN_DROP", "Generate Ground Drop"],
+          ["CRASH_MAP", "Crash before pickup"],
+          ["ACTIVATE_RECOVERY", "Recover without reconstructing the drop"]
+        ]
+      }
+    ];
+
+    let state = PersistenceModel.initialState();
+    let scenarioIndex = 0;
+    let scenarioStep = 0;
+
+    const cards = document.getElementById("state-cards");
+    const log = document.getElementById("event-log");
+    const lastChange = document.getElementById("last-change");
+    const safetyPill = document.getElementById("safety-pill");
+    const tabs = document.getElementById("tabs");
+    const scenarioTitle = document.getElementById("scenario-title");
+    const scenarioCopy = document.getElementById("scenario-copy");
+    const scenarioNext = document.getElementById("scenario-next");
+    const scenarioRestart = document.getElementById("scenario-restart");
+    const stepStatus = document.getElementById("step-status");
+
+    const esc = value => String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[char]);
+    const row = (label, value, className = "") => `<dt>${esc(label)}</dt><dd class="${className}">${esc(value)}</dd>`;
+    const card = (title, body) => `<section class="state-card"><h3>${esc(title)}</h3><dl class="state-grid">${body}</dl></section>`;
+
+    function render() {
+      const age = state.nowMinutes - state.progression.lastAcknowledgedMinute;
+      const quorum = state.database.primary !== "down" && state.database.syncCopy === "up";
+      const drops = state.drops.length ? state.drops.map(drop => `${drop.id}: ${drop.status}`).join(", ") : "none";
+      const picked = state.durable.pickedItems.length ? state.durable.pickedItems.map(item => item.id).join(", ") : "none";
+      const pending = state.pendingOperation ? `${state.pendingOperation.id} — ${state.pendingOperation.status}` : "none";
+
+      cards.innerHTML = [
+        card("Authority", [
+          row("Phase", state.authority.phase, state.authority.phase === "Admitted" ? "good" : "warn"),
+          row("Map Instance", state.authority.instance),
+          row("Generation", state.authority.generation),
+          row("Health", state.authority.healthy ? "healthy" : "fenced / absent", state.authority.healthy ? "good" : "bad"),
+          row("Handoff", `${state.handoff.phase}${state.handoff.destination ? ` → ${state.handoff.destination}` : ""}`)
+        ].join("")),
+        card("Durable Character State", [
+          row("Version", state.durable.version, "blue"),
+          row("Experience", state.durable.experience),
+          row("Skill Access", state.durable.skillAccess),
+          row("Gold / Jewels", `${state.durable.gold} / ${state.durable.jewels}`),
+          row("Sword", `+${state.durable.item.refinement}`),
+          row("Picked items", picked),
+          row("Recovery anchor", `${state.durable.map} — ${state.durable.anchor}`)
+        ].join("")),
+        card("Continuous progress buffer", [
+          row("Pending XP", state.progression.pendingExperience, state.progression.pendingExperience ? "warn" : ""),
+          row("Pending Skill Access", state.progression.pendingSkillAccess, state.progression.pendingSkillAccess ? "warn" : ""),
+          row("Checkpoint seq", state.progression.checkpointSequence),
+          row("Checkpoint age", `${age} minute(s)`, age >= 4 ? "bad" : age >= 2 ? "warn" : "good"),
+          row("New grants", state.progression.grantsEnabled ? "enabled" : "stopped", state.progression.grantsEnabled ? "good" : "bad"),
+          row("Lost in crashes", `${state.lostContinuousProgress} XP`)
+        ].join("")),
+        card("Transactions & live loot", [
+          row("Pending operation", pending, state.pendingOperation ? "warn" : ""),
+          row("Permanent receipts", state.receipts.length, state.receipts.length ? "good" : ""),
+          row("Ground Drops", drops),
+          row("Rejected writes", state.rejectedWrites, state.rejectedWrites ? "violet" : ""),
+          row("Durable quorum", quorum ? "available" : "unavailable", quorum ? "good" : "bad"),
+          row("Commit / sync LSN", `${state.database.commitLsn} / ${state.database.syncLsn}`),
+          row("Backup LSN", state.database.backupLsn)
+        ].join(""))
+      ].join("");
+
+      lastChange.textContent = state.lastChange;
+      log.innerHTML = state.log.map(item => `<li>${esc(item)}</li>`).join("");
+      const unsafe = age >= 5 || state.durable.gold < 0 || state.durable.jewels < 0;
+      safetyPill.textContent = unsafe ? "Contract violated" : quorum ? "Invariant-safe" : "Fail-closed mode";
+      safetyPill.className = `pill ${unsafe ? "bad" : quorum ? "good" : "warn"}`;
+      renderScenario();
+    }
+
+    function dispatch(type) {
+      state = PersistenceModel.reduce(state, { type });
+      render();
+    }
+
+    function renderTabs() {
+      tabs.innerHTML = scenarios.map((scenario, index) => `<button class="tab ${index === scenarioIndex ? "active" : ""}" data-scenario="${index}" type="button">${index + 1}. ${esc(scenario.title)}</button>`).join("");
+    }
+
+    function renderScenario() {
+      const scenario = scenarios[scenarioIndex];
+      scenarioTitle.textContent = scenario.title;
+      scenarioCopy.textContent = scenario.copy;
+      const done = scenarioStep >= scenario.steps.length;
+      scenarioNext.disabled = done;
+      scenarioNext.textContent = done ? "Case complete" : scenario.steps[scenarioStep][1];
+      stepStatus.textContent = done ? `${scenario.steps.length} of ${scenario.steps.length} steps complete` : `Step ${scenarioStep + 1} of ${scenario.steps.length}`;
+      renderTabs();
+    }
+
+    function startScenario(index) {
+      scenarioIndex = index;
+      scenarioStep = 0;
+      state = PersistenceModel.initialState();
+      state.lastChange = `Guided case started: ${scenarios[index].title}.`;
+      state.log.unshift(`[00:00] Guided case started: ${scenarios[index].title}.`);
+      render();
+    }
+
+    document.addEventListener("click", event => {
+      const action = event.target.closest("[data-action]");
+      if (action) dispatch(action.dataset.action);
+      const tab = event.target.closest("[data-scenario]");
+      if (tab) startScenario(Number(tab.dataset.scenario));
+    });
+
+    scenarioNext.addEventListener("click", () => {
+      const scenario = scenarios[scenarioIndex];
+      if (scenarioStep >= scenario.steps.length) return;
+      dispatch(scenario.steps[scenarioStep][0]);
+      scenarioStep += 1;
+      render();
+    });
+    scenarioRestart.addEventListener("click", () => startScenario(scenarioIndex));
+
+    render();
+  </script>
+</body>
+</html>
