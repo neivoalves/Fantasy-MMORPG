@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MVP Legendary roster lab</title>
+  <style>
+    :root {
+      --ink:#e7ecf2; --muted:#929cab; --panel:#111821; --panel2:#18212c; --line:#2a3747;
+      --gold:#e0b86a; --green:#82c99a; --blue:#7eb5e8; --red:#e47d78; --purple:#b89be7;
+      --warrior:#e68b6e; --mage:#7eb5e8; --cleric:#e4c975; --ring:#b89be7;
+    }
+    * { box-sizing:border-box }
+    body { margin:0; min-height:100vh; background:
+      radial-gradient(circle at 18% 0%,#183126 0,transparent 25rem),
+      radial-gradient(circle at 90% 10%,#321c22 0,transparent 28rem),#0b1016;
+      color:var(--ink); font:15px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif; }
+    button { font:inherit }
+    main { max-width:1500px; margin:auto; padding:34px 28px 120px }
+    .prototype-mark { display:inline-block; color:#f4d493; border:1px solid #725c31; background:#211d15;
+      border-radius:999px; padding:7px 13px; font-size:11px; font-weight:900; letter-spacing:.18em; text-transform:uppercase }
+    h1 { margin:17px 0 7px; font-size:clamp(38px,5vw,70px); line-height:.96; letter-spacing:-.05em }
+    .lede { max-width:1050px; color:#b2bbc7; font-size:18px; margin:0 }
+    .variant-head { display:grid; grid-template-columns:1fr auto; gap:24px; margin-top:28px; padding:20px 22px;
+      border-left:4px solid var(--gold); background:linear-gradient(90deg,#1d201c,#211819); border-radius:0 12px 12px 0 }
+    .variant-head h2 { margin:0 0 6px; font-size:27px }
+    .variant-head p { margin:0; color:#bdc4ce; max-width:980px }
+    .tradeoff { min-width:160px; border:1px solid #715d36; border-radius:10px; padding:10px 14px; align-self:center; text-align:center }
+    .tradeoff strong { display:block; color:var(--gold); font-size:19px }.tradeoff small { color:var(--muted) }
+    .metrics { display:grid; grid-template-columns:repeat(6,1fr); gap:10px; margin:14px 0 }
+    .metric { border:1px solid var(--line); border-radius:11px; padding:12px; background:var(--panel); text-align:center }
+    .metric strong { display:block; color:var(--green); font-size:22px }.metric span { color:var(--muted); font-size:10px; text-transform:uppercase; letter-spacing:.12em }
+    .controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:11px; border:1px solid var(--line); border-radius:11px; background:var(--panel); margin-bottom:14px }
+    .controls b { margin-right:5px; font-size:11px; letter-spacing:.12em; color:#aeb7c3; text-transform:uppercase }
+    .filter { border:1px solid #3a4859; color:#bac2cc; background:#111821; border-radius:8px; padding:7px 12px; cursor:pointer }
+    .filter.active { color:#0b1016; background:var(--gold); border-color:var(--gold); font-weight:800 }
+    .workspace { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:14px; align-items:start }
+    .surface,.sidebar section { border:1px solid var(--line); background:rgba(17,24,33,.96); border-radius:13px; overflow:hidden }
+    .surface-head,.side-head { padding:13px 16px; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between }
+    .surface-head h3,.side-head h3 { margin:0; font-size:15px }.surface-head span { color:var(--muted); font-size:12px }
+    .sidebar { display:grid; gap:14px; position:sticky; top:14px }.side-body { padding:15px }.empty { color:var(--muted) }
+    .item-title { margin:4px 0; font-size:21px }.eyebrow { color:var(--gold); font-size:11px; font-weight:800; letter-spacing:.12em; text-transform:uppercase }
+    .tags,.affixes { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 }.tag,.affix { border:1px solid #3b4858; border-radius:999px; padding:4px 8px; font-size:11px; color:#c7ced6 }
+    .affix { border-color:#655536; color:#f0d797; background:#201c14 }.visual { color:#b9c2cc; margin-top:12px }.visual b { color:#e5e9ee }
+    .source-list { display:grid; gap:8px; margin-top:12px }.source-line { border-left:2px solid #46566a; padding-left:10px; color:#aeb7c2; font-size:12px }
+    .state { white-space:pre-wrap; font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; color:#93a0ae; margin:0; max-height:250px; overflow:auto }
+    .collection { padding:14px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px }
+    .item-card { position:relative; border:1px solid #354253; background:linear-gradient(145deg,#17212c,#10161e); border-radius:11px; padding:13px; cursor:pointer; text-align:left; color:var(--ink); min-height:132px }
+    .item-card:hover,.item-card.selected { border-color:var(--gold); transform:translateY(-1px) }.item-card .class-dot { width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px }
+    .item-card h4 { margin:8px 0 3px; font-size:16px }.item-card p { margin:0; color:var(--muted); font-size:12px }.item-card .tier { position:absolute; top:10px; right:10px; color:var(--gold); font-weight:900 }
+    .ledger { width:100%; border-collapse:collapse }.ledger th { color:#9da7b3; font-size:10px; text-transform:uppercase; letter-spacing:.1em; text-align:left; padding:10px 12px; background:#0e151d; position:sticky; top:0 }
+    .ledger td { border-top:1px solid #263341; padding:10px 12px; vertical-align:top }.ledger tr.item-row { cursor:pointer }.ledger tr.item-row:hover,.ledger tr.selected { background:#1d2935 }
+    .ledger .name { font-weight:800 }.ledger .sub { color:var(--muted); font-size:11px }.source-separator td { color:var(--gold); background:#171b1e; font-size:11px; text-transform:uppercase; letter-spacing:.1em; font-weight:800 }
+    .arsenal { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; padding:12px }.class-column { border:1px solid #334152; border-radius:11px; overflow:hidden; background:#0e151d }.class-column h4 { margin:0; padding:12px; background:#18212b; border-bottom:1px solid #334152 }.class-stack { padding:9px; display:grid; gap:7px }.arsenal .item-card { min-height:auto }.boss-strip { margin:0 12px 12px; border:1px solid #5c3b43; border-radius:11px; overflow:hidden }.boss-strip h4 { margin:0; padding:11px; background:#24171b; color:#efaaa5 }.boss-row { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:9px }
+    .check { display:flex; gap:8px; align-items:flex-start; margin:8px 0; color:#b9c1ca }.check i { font-style:normal; color:var(--green); font-weight:900 }
+    .warning i { color:var(--gold) }.switcher { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); display:flex; align-items:center; z-index:20; border:1px solid #6e5c39; border-radius:18px; padding:5px; background:#11161d; box-shadow:0 14px 50px #000b }
+    .switcher button { width:46px;height:46px;border:0;border-radius:13px;background:#1d2732;color:white;font-size:22px;cursor:pointer }.switcher button:hover{background:#2c3a49}.switch-label { min-width:260px;text-align:center;padding:0 18px }.switch-label strong { display:block }.switch-label span { color:var(--muted);font-size:11px }
+    @media(max-width:1050px){.workspace{grid-template-columns:1fr}.sidebar{position:static}.metrics{grid-template-columns:repeat(3,1fr)}.collection,.arsenal{grid-template-columns:1fr 1fr}.boss-row{grid-template-columns:1fr 1fr}}
+    @media(max-width:650px){main{padding:20px 14px 110px}.variant-head{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}.collection,.arsenal,.boss-row{grid-template-columns:1fr}.ledger th:nth-child(4),.ledger td:nth-child(4){display:none}.switch-label{min-width:190px;padding:0 8px}}
+  </style>
+</head>
+<body>
+<main>
+  <!-- Three roster strategies, switchable via ?variant=A|B|C, in one standalone throwaway page. -->
+  <span class="prototype-mark">Throwaway prototype · do not ship</span>
+  <h1>MVP Legendary roster lab</h1>
+  <p class="lede">Compare three complete roster envelopes. Names, sources, packages and visuals are proposals; fixed constraints stay visible so production scope cannot quietly grow.</p>
+  <header class="variant-head"><div><h2 id="variant-title"></h2><p id="variant-copy"></p></div><div class="tradeoff"><strong id="tradeoff"></strong><small>dominant trade-off</small></div></header>
+  <section id="metrics" class="metrics" aria-label="Roster envelope"></section>
+  <nav class="controls" aria-label="Roster filters"><b>Filter</b><button class="filter active" data-filter="All">All</button><button class="filter" data-filter="Warrior">Warrior</button><button class="filter" data-filter="Mage">Mage</button><button class="filter" data-filter="Cleric">Cleric</button><button class="filter" data-filter="Universal">Universal</button><button class="filter" data-filter="Boss">Boss-only</button></nav>
+  <div class="workspace">
+    <section class="surface"><div class="surface-head"><h3 id="surface-title"></h3><span id="surface-note"></span></div><div id="roster"></div></section>
+    <aside class="sidebar">
+      <section><div class="side-head"><h3>Selected Legendary</h3></div><div id="inspector" class="side-body empty">Select an item to inspect its source, package and visual-reuse plan.</div></section>
+      <section><div class="side-head"><h3>Constraint check</h3></div><div id="checks" class="side-body"></div></section>
+      <section><div class="side-head"><h3>Visible prototype state</h3></div><div class="side-body"><pre id="state" class="state"></pre></div></section>
+    </aside>
+  </div>
+</main>
+<nav class="switcher" aria-label="Prototype variants"><button id="previous" aria-label="Previous variant">←</button><div class="switch-label"><strong id="switch-name"></strong><span>Use ← and → · shareable URL</span></div><button id="next" aria-label="Next variant">→</button></nav>
+<script>
+  const AFF = {
+    ward:["Vitality","Maximum Health","Health recovery","Defense"],
+    swift:["Agility","Energy","Attack speed","Mana recovery"],
+    war:["Strength","Vitality","Increased Damage","Attack speed"],
+    mage:["Energy","Agility","Increased Damage","Attack speed"],
+    arcaneWard:["Agility","Vitality","Maximum Mana","Defense"],
+    casterArmor:["Energy","Vitality","Maximum Mana","Defense"],
+    heavy:["Strength","Vitality","Maximum Health","Defense"],
+    clericWeapon:["Energy","Agility","Increased Damage","Increased Healing"],
+    agileArmor:["Agility","Vitality","Maximum Health","Defense"],
+    battleCleric:["Agility","Energy","Attack speed","Defense"],
+    ring:["Energy","Agility","Increased Damage","Mana recovery"],
+    sacredWard:["Energy","Vitality","Increased Healing","Defense"],
+    deepMage:["Energy","Vitality","Increased Damage","Maximum Mana"]
+  };
+  const I = (id,name,cls,slot,band,tier,source,kind,affixes,visual) => ({id,name,cls,slot,band,tier,source,kind,affixes,visual});
+  const CORE = [
+    I("hearthroot-bulwark","Hearthroot Bulwark","Warrior","Physical Shield","Hearthward Fields",1,"Elderbloom / Crownback Alpha","Elite",AFF.ward,"Pale-bark shield skin, mossed rim and quiet green heart-glow."),
+    I("dawnsprig-grips","Dawnsprig Grips","Cleric","Gloves","Hearthward Fields",1,"Elderbloom / Crownback Alpha","Elite",AFF.battleCleric,"Leaf-laced gauntlets with warm settlement-gold stitching."),
+    I("thornwake-branch","Thornwake Branch","Mage","One-handed Staff","Thornscar Reach",2,"Elderbloom / Crownback Alpha","Elite",AFF.mage,"Crooked pale branch, thorn cage and cold teal focus."),
+    I("briarcrown-greatsword","Briarcrown Greatsword","Warrior","Greatsword","Thornscar Reach",2,"Elderbloom / Crownback Alpha","Elite",AFF.war,"Broad frontier steel overtaken by a restrained antler guard."),
+    I("gatewarden-aegis","Gatewarden Aegis","Mage","Magical Shield","Sunken Gate",2,"Gilded Colossus / Crownless Prelate","Elite",AFF.arcaneWard,"Broken royal seal floating inside a damp blue ward-disc."),
+    I("drowned-halo","Drowned Halo","Cleric","Helmet","Sunken Gate",2,"Gilded Colossus / Crownless Prelate","Elite",AFF.casterArmor,"Tarnished circlet with downward-running blue-gold light."),
+    I("colossus-guardplate","Colossus Guardplate","Warrior","Chest armor","Mourning Halls",3,"Gilded Colossus / Crownless Prelate","Elite",AFF.heavy,"Monumental stone-steel chest with fractured-gold seams."),
+    I("cantors-last-vestment","Cantor's Last Vestment","Mage","Pants","Mourning Halls",3,"Gilded Colossus / Crownless Prelate","Elite",AFF.casterArmor,"Layered royal cloth trailing faint spectral notation."),
+    I("praetors-oathblade","Praetor's Oathblade","Warrior","Sword","Forsaken Sanctum",3,"Gilded Colossus / Crownless Prelate","Elite",AFF.war,"Short ceremonial blade with a severe masked-guard silhouette."),
+    I("crownless-censer","Crownless Censer","Cleric","Sacred Mace","Forsaken Sanctum",3,"Gilded Colossus / Crownless Prelate","Elite",AFF.clericWeapon,"Broken halo cage shedding restrained violet ritual ash."),
+    I("ashrunner-treads","Ashrunner Treads","Cleric","Boots","Outer Wastes",3,"Obsidian Alpha / Eclipse Herald","Elite",AFF.agileArmor,"Black-glass greaves with ember-red heel cracks."),
+    I("eclipse-needle","Eclipse Needle","Mage","Gloves","Outer Wastes",3,"Obsidian Alpha / Eclipse Herald","Elite",AFF.swift,"Lean wing-bone fingers tipped by pinprick black fire."),
+    I("ruinsong-signet","Ruinsong Signet","Universal","Ring","Scorched Ruins",4,"Obsidian Alpha / Eclipse Herald","Elite",AFF.ring,"Tower-fragment ring humming with a thin red resonance."),
+    I("blackglass-grips","Blackglass Grips","Warrior","Gloves","Scorched Ruins",4,"Obsidian Alpha / Eclipse Herald","Elite",["Strength","Agility","Attack speed","Defense"],"Obsidian knuckles with bright impact fractures."),
+    I("furnaceheart-aegis","Furnaceheart Aegis","Cleric","Sacred Shield","Infernal Furnace",4,"Obsidian Alpha / Eclipse Herald","Elite",AFF.sacredWard,"Black-iron prayer plate with a slow rotating vent."),
+    I("smolderstep-boots","Smolderstep Boots","Mage","Boots","Infernal Furnace",4,"Obsidian Alpha / Eclipse Herald","Elite",["Agility","Vitality","Mana recovery","Defense"],"Dark plated boots bleeding heat only at the seams."),
+    I("eclipse-crown","Eclipse Crown","Cleric","Helmet","Abyssal Core",5,"Obsidian Alpha / Eclipse Herald","Elite",["Energy","Agility","Maximum Mana","Mana recovery"],"Six-point horned corona cut from lightless metal."),
+    I("voidwing-staff","Voidwing Staff","Mage","One-handed Staff","Abyssal Core",5,"Obsidian Alpha / Eclipse Herald","Elite",AFF.deepMage,"Split-wing headpiece orbiting a miniature dark disc."),
+    I("antler-of-the-first-scar","Antler of the First Scar","Warrior","Helmet","Thornscar Reach",2,"Cervoran, the Thorn-Crowned","Boss",AFF.heavy,"Pale antler crest; thorn light races outward on pickup."),
+    I("last-custodians-wall","Last Custodian's Wall","Warrior","Physical Shield","Forsaken Sanctum",3,"Valdric, the Last Custodian","Boss",AFF.ward,"Monumental masked shield with alternating gold processional lines."),
+    I("ashmaw-talons","Ashmaw Talons","Cleric","Gloves","Outer Wastes",3,"Ravakar, the Ashmaw","Boss",AFF.battleCleric,"Obsidian claws bound to prayer wraps by ember thread."),
+    I("ruin-singers-branch","Ruin-Singer's Branch","Mage","One-handed Staff","Scorched Ruins",4,"Vespera, the Ruin-Singer","Boss",AFF.mage,"Torn-wing staff whose red strings vibrate without sound."),
+    I("chainforged-censer","Chainforged Censer","Cleric","Sacred Mace","Infernal Furnace",4,"Ferronar, the Chainforged","Boss",AFF.clericWeapon,"Heavy forge censer suspended inside a short black chain."),
+    I("black-sun-signet","Black Sun Signet","Universal","Ring","Abyssal Core",5,"Nexarion, the Black Sun","Boss",["Energy","Agility","Increased Damage","Attack speed"],"Six-wing bezel around an eclipsed, non-reflective stone.")
+  ];
+  const EXPANSION = [
+    I("sproutglass-circlet","Sproutglass Circlet","Mage","Helmet","Hearthward Fields",1,"Elderbloom / Crownback Alpha","Elite",AFF.casterArmor,"Young green crystal grown through pale bark."),
+    I("briarstep-greaves","Briarstep Greaves","Cleric","Pants","Thornscar Reach",2,"Elderbloom / Crownback Alpha","Elite",AFF.agileArmor,"Thorn-linked frontier plates with safe-gap motifs."),
+    I("floodgate-cleaver","Floodgate Cleaver","Warrior","Sword","Sunken Gate",2,"Gilded Colossus / Crownless Prelate","Elite",AFF.war,"Water-dark blade carrying one surviving gold seal."),
+    I("dirge-censer","Dirge Censer","Cleric","Sacred Mace","Mourning Halls",3,"Gilded Colossus / Crownless Prelate","Elite",AFF.clericWeapon,"Royal mourning bell wrapped around a warm inner light."),
+    I("sealbreak-staff","Sealbreak Staff","Mage","One-handed Staff","Forsaken Sanctum",3,"Gilded Colossus / Crownless Prelate","Elite",AFF.deepMage,"Ritual key silhouette split by a violet fault."),
+    I("ashfall-greatsword","Ashfall Greatsword","Warrior","Greatsword","Outer Wastes",3,"Obsidian Alpha / Eclipse Herald","Elite",AFF.war,"Long black-glass blade with a cooled crater guard."),
+    I("ruinward-aegis","Ruinward Aegis","Cleric","Sacred Shield","Scorched Ruins",4,"Obsidian Alpha / Eclipse Herald","Elite",AFF.sacredWard,"Broken tower window rebuilt as a red ward-disc."),
+    I("slagplate","Slagplate","Warrior","Chest armor","Infernal Furnace",4,"Obsidian Alpha / Eclipse Herald","Elite",AFF.heavy,"Forge-black cuirass with controlled molten vent lines."),
+    I("corebreaker-blade","Corebreaker Blade","Warrior","Sword","Abyssal Core",5,"Obsidian Alpha / Eclipse Herald","Elite",AFF.war,"Severe dark blade edged by a thin collapsing ring.")
+  ];
+  const TRIAD_REPLACEMENT = I("ruin-echo-vestment","Ruin-Echo Vestment","Mage","Chest armor","Scorched Ruins",4,"Obsidian Alpha / Eclipse Herald","Elite",AFF.casterArmor,"Layered ash cloth crossed by thin red resonance lines.");
+  const CAPSULE_IDS = new Set(["hearthroot-bulwark","briarcrown-greatsword","gatewarden-aegis","cantors-last-vestment","crownless-censer","ashrunner-treads","ruinsong-signet","furnaceheart-aegis","voidwing-staff"]);
+  const VARIANTS = {
+    A:{name:"Iconic Capsule",trade:"Lowest art cost",copy:"One World-Band Elite Legendary plus all six Boss items. The roster samples a broad slot mix, but most source tables cannot offer class-weighted Legendary choice; an unlucky recipient often sees an off-class identity.",items:[...CORE.filter(x=>x.kind==="Boss"),...CORE.filter(x=>CAPSULE_IDS.has(x.id))],layout:"collection"},
+    B:{name:"Weighted Arsenal",trade:"Feasibility balance",copy:"Two Elite-pool identities per World Band plus one item per Boss. Twenty-four material-led identities give Class Weighting useful choices across the journey without demanding a bespoke mesh for every class in every band.",items:CORE,layout:"ledger"},
+    C:{name:"Class Triads",trade:"Strongest fairness",copy:"Three Elite-pool identities per World Band—one aligned to each class—plus all six Boss items. Every band supports clean recipient-first weighting, but thirty-three visual identities create the largest solo-production and QA burden.",items:[...CORE.filter(x=>x.id!=="ruinsong-signet"),...EXPANSION,TRIAD_REPLACEMENT],layout:"arsenal"}
+  };
+  const BANDS = ["Hearthward Fields","Thornscar Reach","Sunken Gate","Mourning Halls","Forsaken Sanctum","Outer Wastes","Scorched Ruins","Infernal Furnace","Abyssal Core"];
+  const CLASS_COLOR={Warrior:"var(--warrior)",Mage:"var(--mage)",Cleric:"var(--cleric)",Universal:"var(--ring)"};
+  const state={variant:new URLSearchParams(location.search).get("variant")?.toUpperCase() in VARIANTS?new URLSearchParams(location.search).get("variant").toUpperCase():"A",filter:"All",selected:null};
+  const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  function visibleItems(){const all=VARIANTS[state.variant].items; if(state.filter==="All")return all;if(state.filter==="Boss")return all.filter(x=>x.kind==="Boss");return all.filter(x=>x.cls===state.filter)}
+  function counts(items){return {total:items.length,elite:items.filter(x=>x.kind==="Elite").length,boss:items.filter(x=>x.kind==="Boss").length,classes:new Set(items.map(x=>x.cls).filter(x=>x!=="Universal")).size,slots:new Set(items.map(x=>x.slot)).size,tiers:new Set(items.map(x=>x.tier)).size}}
+  function card(x){return `<button class="item-card ${state.selected===x.id?"selected":""}" data-item="${x.id}"><span class="tier">T${x.tier}</span><span><i class="class-dot" style="background:${CLASS_COLOR[x.cls]}"></i>${esc(x.cls)} · ${esc(x.kind)}</span><h4>${esc(x.name)}</h4><p>${esc(x.slot)} · ${esc(x.band)}</p></button>`}
+  function renderCollection(items){return `<div class="collection">${items.map(card).join("")}</div>`}
+  function renderLedger(items){let html=`<table class="ledger"><thead><tr><th>Legendary</th><th>Class / slot</th><th>Tier</th><th>Fixed package</th></tr></thead><tbody>`;for(const band of BANDS){const rows=items.filter(x=>x.band===band);if(!rows.length)continue;html+=`<tr class="source-separator"><td colspan="4">${esc(band)} · source table</td></tr>`;for(const x of rows)html+=`<tr class="item-row ${state.selected===x.id?"selected":""}" data-item="${x.id}"><td><div class="name">${esc(x.name)}</div><div class="sub">${esc(x.source)}</div></td><td>${esc(x.cls)}<div class="sub">${esc(x.slot)} · ${esc(x.kind)}</div></td><td>T${x.tier}</td><td>${x.affixes.map(esc).join(" · ")}</td></tr>`}return html+`</tbody></table>`}
+  function renderArsenal(items){const columns=["Warrior","Mage","Cleric"].map(cls=>`<section class="class-column"><h4 style="color:${CLASS_COLOR[cls]}">${cls} arsenal</h4><div class="class-stack">${items.filter(x=>x.cls===cls&&x.kind!=="Boss").map(card).join("")||'<span class="empty">No matches</span>'}</div></section>`).join("");const special=items.filter(x=>x.kind==="Boss"||x.cls==="Universal");return `<div class="arsenal">${columns}</div><section class="boss-strip"><h4>Boss signatures + universal chase</h4><div class="boss-row">${special.map(card).join("")||'<span class="empty">No matches</span>'}</div></section>`}
+  function inspect(item){const node=document.getElementById("inspector");if(!item){node.className="side-body empty";node.textContent="Select an item to inspect its source, package and visual-reuse plan.";return}node.className="side-body";node.innerHTML=`<div class="eyebrow">${esc(item.kind)} source · Item Tier ${item.tier}</div><h4 class="item-title">${esc(item.name)}</h4><div class="tags"><span class="tag">${esc(item.cls)}</span><span class="tag">${esc(item.slot)}</span><span class="tag">${esc(item.band)}</span></div><div class="affixes">${item.affixes.map(a=>`<span class="affix">${esc(a)}</span>`).join("")}</div><div class="source-list"><div class="source-line"><b>Source:</b> ${esc(item.source)}</div><div class="source-line"><b>Package:</b> four distinct approved Affix categories; magnitudes remain tuning.</div></div><p class="visual"><b>Visual identity:</b> ${esc(item.visual)} Reuses its compatible Visual Equipment Tier silhouette, material graph and core animation; no new gameplay effect.</p>`}
+  function renderChecks(items){const c=counts(items);const perClass=Object.fromEntries(["Warrior","Mage","Cleric"].map(k=>[k,items.filter(x=>x.cls===k).length]));const allFour=items.every(x=>x.affixes.length===4&&new Set(x.affixes).size===4);document.getElementById("checks").innerHTML=`
+    <div class="check"><i>✓</i><span>Normal monsters own no Legendary source.</span></div>
+    <div class="check"><i>✓</i><span>All six Bosses have one source-specific identity.</span></div>
+    <div class="check"><i>✓</i><span>${allFour?"Every":"Not every"} item uses four distinct approved Affix categories.</span></div>
+    <div class="check"><i>✓</i><span>Five source-appropriate Item Tiers span all nine World Bands.</span></div>
+    <div class="check"><i>✓</i><span>Each Boss table inherits its World-Band Elite pool, then adds its source-specific identity before Class Weighting selects an Item Base.</span></div>
+    <div class="check"><i>✓</i><span>Coverage: Warrior ${perClass.Warrior}, Mage ${perClass.Mage}, Cleric ${perClass.Cleric}, plus ${items.filter(x=>x.cls==="Universal").length} universal.</span></div>
+    <div class="check warning"><i>!</i><span>${state.variant==="A"?"Sparse tables weaken Class Weighting at individual sources.":state.variant==="B"?"Not every band contains one item for every class; weighting stays strong but non-guaranteed.":"Highest art, content-data and drop-table QA cost."}</span></div>
+    <div class="check"><i>✓</i><span>No item adds a proc, Skill modifier, condition, gate or exclusive progression path.</span></div>`}
+  function renderState(items){const c=counts(items);document.getElementById("state").textContent=JSON.stringify({variant:`${state.variant} — ${VARIANTS[state.variant].name}`,filter:state.filter,selected:state.selected,roster:c,tierPlan:{1:["Hearthward Fields"],2:["Thornscar Reach","Sunken Gate"],3:["Mourning Halls","Forsaken Sanctum","Outer Wastes"],4:["Scorched Ruins","Infernal Furnace"],5:["Abyssal Core"]},sourceRule:"Elite: World-Band pool; Boss: same band pool + one boss-specific identity; recipient selected before Class Weighting",productionRule:"reuse base silhouette + bespoke material/emissive accent; Boss items may add one silhouette attachment",tuningDeferred:["Affix magnitudes","drop probabilities","source weights"]},null,2)}
+  function render(){const v=VARIANTS[state.variant],items=visibleItems(),c=counts(v.items);document.getElementById("variant-title").textContent=`${state.variant} — ${v.name}`;document.getElementById("variant-copy").textContent=v.copy;document.getElementById("tradeoff").textContent=v.trade;document.getElementById("switch-name").textContent=`${state.variant} — ${v.name}`;document.getElementById("metrics").innerHTML=[[c.total,"Legendaries"],[c.elite,"Elite-pool"],[c.boss,"Boss-specific"],[c.classes,"Classes"],[c.slots,"Base forms"],[c.tiers,"Item Tiers"]].map(([n,l])=>`<div class="metric"><strong>${n}</strong><span>${l}</span></div>`).join("");document.getElementById("surface-title").textContent=v.layout==="collection"?"Collection wall":v.layout==="ledger"?"Source ledger":"Class arsenals";document.getElementById("surface-note").textContent=`Showing ${items.length} of ${c.total}`;document.getElementById("roster").innerHTML=v.layout==="collection"?renderCollection(items):v.layout==="ledger"?renderLedger(items):renderArsenal(items);const selected=v.items.find(x=>x.id===state.selected);inspect(selected);renderChecks(v.items);renderState(v.items);document.querySelectorAll(".filter").forEach(b=>b.classList.toggle("active",b.dataset.filter===state.filter));history.replaceState({},"",`${location.pathname}?variant=${state.variant}`)}
+  function cycle(step){const keys=Object.keys(VARIANTS),i=keys.indexOf(state.variant);state.variant=keys[(i+step+keys.length)%keys.length];state.filter="All";state.selected=null;render()}
+  document.addEventListener("click",e=>{const f=e.target.closest("[data-filter]");if(f){state.filter=f.dataset.filter;state.selected=null;render();return}const item=e.target.closest("[data-item]");if(item){state.selected=item.dataset.item;render()}});
+  document.getElementById("previous").onclick=()=>cycle(-1);document.getElementById("next").onclick=()=>cycle(1);
+  document.addEventListener("keydown",e=>{if(["INPUT","TEXTAREA"].includes(e.target.tagName)||e.target.isContentEditable)return;if(e.key==="ArrowLeft")cycle(-1);if(e.key==="ArrowRight")cycle(1)});
+  render();
+</script>
+</body>
+</html>
