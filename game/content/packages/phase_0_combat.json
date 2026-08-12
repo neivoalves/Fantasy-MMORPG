@@ -1,0 +1,65 @@
+{
+  "package_id": "package.phase_0.combat.v1",
+  "schema_version": "content.schema.v1",
+  "compatibility_manifest": {
+    "protocol": "gameplay.protocol.v1",
+    "interface": "combat.interface.v1",
+    "schema": "content.schema.v1",
+    "simulation": "phase_0.combat.v1",
+    "server_content": "server_content.v1",
+    "display": "phase_0.display.v1"
+  },
+  "classes": [
+    {
+      "id": "class.mage",
+      "display_name": "Mage",
+      "basic_attack_id": "skill.arcane_bolt",
+      "active_skill_ids": ["skill.arcane_lance", "skill.falling_star"]
+    }
+  ],
+  "skills": [
+    {
+      "id": "skill.arcane_bolt",
+      "display_name": "Arcane Bolt",
+      "kind": "Basic Attack",
+      "targeting": "selected_enemy",
+      "damage": 54,
+      "range": 58,
+      "cooldown_seconds": 0.34
+    },
+    {
+      "id": "skill.arcane_lance",
+      "display_name": "Arcane Lance",
+      "kind": "Active Skill",
+      "targeting": "selected_enemy",
+      "damage": 66,
+      "range": 340,
+      "cooldown_seconds": 0.52
+    },
+    {
+      "id": "skill.falling_star",
+      "display_name": "Falling Star",
+      "kind": "Active Skill",
+      "targeting": "ground",
+      "damage": 86,
+      "range": 290,
+      "cooldown_seconds": 1.15,
+      "cast_seconds": 0.55,
+      "radius": 112
+    }
+  ],
+  "monsters": [
+    {
+      "id": "monster.emberling",
+      "display_name": "Emberling",
+      "maximum_health": 140
+    }
+  ],
+  "maps": [
+    {
+      "id": "map.phase_0_arena",
+      "display_name": "Phase 0 Arena",
+      "monster_ids": ["monster.emberling"]
+    }
+  ]
+}
