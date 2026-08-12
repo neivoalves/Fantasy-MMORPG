@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PROTOTYPE — Instance Capacity Qualification Lab</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0d1413; --panel:#15201e; --line:#344641; --text:#edf5ef; --muted:#aab9b0; --accent:#e5ad51; --good:#79cb91; --warn:#f0c66a; --bad:#ef8b80; }
+    * { box-sizing:border-box; } body { margin:0; background:radial-gradient(circle at top left,#19302a,transparent 34%),var(--bg); color:var(--text); font:15px/1.45 Inter,ui-sans-serif,system-ui,sans-serif; }
+    .page { width:min(1180px,100%); margin:auto; padding:28px 20px 44px; } .eyebrow { color:var(--accent); font-size:12px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; } h1 { margin:5px 0 8px; font-size:clamp(28px,4vw,43px); line-height:1.08; } h2 { margin:0; font-size:17px; } p { color:var(--muted); }
+    .question, .panel { border:1px solid var(--line); border-radius:12px; background:var(--panel); } .question { margin:18px 0; padding:14px 16px; border-left:4px solid var(--accent); } .question strong { color:var(--accent); }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; } .panel-head { display:flex; justify-content:space-between; gap:12px; align-items:center; padding:13px 15px; border-bottom:1px solid var(--line); } .content { padding:15px; }
+    .controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:11px 14px; } label { display:grid; gap:5px; color:var(--muted); font-size:13px; } input,select,button { font:inherit; } input,select { width:100%; padding:8px; border:1px solid #496058; border-radius:7px; background:#101916; color:var(--text); } button { padding:8px 11px; border:1px solid #50675e; border-radius:8px; background:#1d2b27; color:var(--text); cursor:pointer; } button:hover { border-color:#96afa3; } button.primary { border-color:var(--accent); background:#694f24; } .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+    .summary { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; } .metric { padding:12px; border:1px solid var(--line); border-radius:9px; background:#101916; } .metric .label { color:var(--muted); font-size:12px; } .metric strong { display:block; margin-top:3px; font-size:21px; } .good { color:var(--good); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+    table { width:100%; border-collapse:collapse; font-size:13px; } th,td { padding:9px 7px; border-bottom:1px solid var(--line); text-align:left; } th { color:var(--muted); font-weight:650; } .status { font-weight:750; } .callout { margin:12px 0 0; padding:11px; border-radius:8px; background:#101916; color:var(--muted); } .pill { padding:3px 8px; border:1px solid var(--line); border-radius:999px; color:var(--muted); font-size:12px; white-space:nowrap; }
+    .walkthroughs { margin-top:16px; } .tabs { display:flex; flex-wrap:wrap; gap:5px; padding:11px 12px 0; } .tab { border:0; border-bottom:2px solid transparent; border-radius:0; background:transparent; color:var(--muted); } .tab.active { border-color:var(--accent); color:var(--text); } .scenario { padding:15px; } .scenario p { margin:4px 0 13px; } .step-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .evidence { margin-top:16px; } .evidence ul { margin:8px 0; padding-left:20px; color:var(--muted); } .evidence li { margin:7px 0; } code { color:#f2d490; } @media(max-width:760px) { .grid { grid-template-columns:1fr; } .controls,.summary { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div class="eyebrow">Throwaway prototype — do not ship</div>
+    <h1>Instance capacity qualification lab</h1>
+    <p>Enter measured load-run observations, then see whether one Map Instance is proven for the public guarantee, eligible for the 50-player validation, or stretch-only at 100.</p>
+    <div class="question"><strong>Question:</strong> Given the accepted 20 Hz simulation, 10 Hz snapshots, persistence rules, hard occupancy model, €1,200 monthly ceiling, and 500-player service cap, what evidence safely raises the per-instance cap—and should one map-server process host more than one Map Instance?</div>
+
+    <section class="grid">
+      <section class="panel"><div class="panel-head"><h2>Observed run</h2><span class="pill">All inputs are measured evidence</span></div><div class="content"><div id="controls" class="controls"></div><div class="actions"><button class="primary" data-action="apply">Recalculate qualification</button><button data-action="reset">Reset to 20-player candidate</button></div><div class="callout">Hard occupancy includes admitted players, vulnerable Disconnect Presences, and unredeemed Admission Reservations. A socket count alone is not evidence.</div></div></section>
+      <section class="panel"><div class="panel-head"><h2>Current qualification</h2><span id="verdict" class="pill">—</span></div><div class="content"><div class="summary" id="summary"></div><div id="recommendation" class="callout"></div></div></section>
+    </section>
+
+    <section class="panel walkthroughs"><div class="panel-head"><h2>Guided qualification cases</h2><span class="pill">Each case resets the lab</span></div><div id="tabs" class="tabs"></div><div class="scenario"><h2 id="scenario-title"></h2><p id="scenario-copy"></p><div class="step-row"><button class="primary" id="scenario-next">Start case</button><button id="scenario-restart">Restart case</button><span class="pill" id="step-status"></span></div></div></section>
+
+    <section class="panel evidence"><div class="panel-head"><h2>Gate ledger</h2><span class="pill">Copy into a real benchmark report</span></div><div class="content"><table><thead><tr><th>Gate</th><th>Observed value</th><th>Required evidence</th><th>Status</th></tr></thead><tbody id="gates"></tbody></table><div class="actions"><button class="primary" data-action="copy">Copy evidence summary</button><span id="copy-status" class="pill"></span></div></div></section>
+
+    <section class="panel evidence"><div class="panel-head"><h2>What this prototype can and cannot decide</h2></div><div class="content"><ul><li>It makes the accepted gates, capacity accounting, and deployment arithmetic explicit before the expensive benchmark harness exists.</li><li>It cannot prove CPU, network, database, ENet, or consumer-connection behavior. Replace every default with telemetry from a representative Godot/Nakama/PostgreSQL run.</li><li>A failed 50 or 100 run never weakens the already-proven 20-player guarantee. It fixes the launch cap and exposes the next bottleneck.</li><li>Process density is approved only when every hosted Map Instance remains independently qualified; a shared process must pass the same per-instance gates while its sibling is under load.</li></ul></div></section>
+  </main>
+  <script>
+    const CapacityModel = (() => {
+      const fields = [
+        ['occupancy','Hard occupancy',20,1,100], ['processInstances','Instances per map-server process',1,1,4], ['tickP95','Tick p95 (ms)',18,0,100], ['tickP99','Tick p99 (ms)',28,0,100], ['debt','Sustained tick debt (%)',0,0,100], ['down','Per-client p95 down (KB/s)',54,0,200], ['up','Per-client p95 up (KB/s)',8,0,100], ['egress','Gameplay egress (Mbit/s)',12,0,200], ['checkpointAge','Checkpoint age p99 (seconds)',65,0,600], ['dbP95','Database transaction p95 (ms)',45,0,1000], ['dbP99','Database transaction p99 (ms)',110,0,1000], ['commandBacklog','Durable-command backlog',0,0,10000], ['monthlyCost','Monthly hosting forecast (€)',850,0,3000], ['serviceCap','Service admissions cap',500,1,2000]
+      ];
+      const initial = Object.fromEntries(fields.map(([key,,value]) => [key,value]));
+      const state = () => ({...initial});
+      const label = key => fields.find(field => field[0] === key)[1];
+      const gates = s => [
+        ['Occupancy accounting', `${s.occupancy} hard occupants`, 'Includes admissions, Disconnect Presences, and Reservations; no local cap breach.', s.occupancy <= 100],
+        ['Simulation p95', `${s.tickP95} ms`, '≤ 25 ms at 20 Hz.', s.tickP95 <= 25],
+        ['Simulation p99', `${s.tickP99} ms / ${s.debt}% debt`, '≤ 40 ms and no sustained debt.', s.tickP99 <= 40 && s.debt === 0],
+        ['Client bandwidth', `${s.down}↓ / ${s.up}↑ KB/s`, 'p95 ≤ 80 down and ≤ 15 up.', s.down <= 80 && s.up <= 15],
+        ['Instance egress', `${s.egress} Mbit/s`, '≤ 40 Mbit/s at the 50-player gate.', s.occupancy < 50 || s.egress <= 40],
+        ['Persistence', `${s.checkpointAge}s / ${s.dbP95}ms / ${s.dbP99}ms / ${s.commandBacklog} queued`, 'Checkpoint p99 < 120s; DB ≤100ms p95 / 250ms p99; no unbounded backlog.', s.checkpointAge < 120 && s.dbP95 <= 100 && s.dbP99 <= 250 && s.commandBacklog === 0],
+        ['Service and cost', `${s.serviceCap} admissions / €${s.monthlyCost}`, '≤ 500 service cap and ≤ €1,200/month.', s.serviceCap <= 500 && s.monthlyCost <= 1200]
+      ];
+      const qualify = s => {
+        const pass = gates(s).every(([, , ,ok]) => ok);
+        const level = s.occupancy >= 100 ? '100-player stretch' : s.occupancy >= 50 ? '50-player validation' : '20-player proof';
+        const next = s.occupancy >= 100 ? 'Do not promise 100 until repeated runs, failure injection, and consumer-network validation hold.' : s.occupancy >= 50 ? 'Keep 20 public-guaranteed. Enable 50 only after this passes repeatedly under representative churn.' : 'A passing 20-player run supports the public guarantee; 50 remains a pre-release validation, not a promise.';
+        const density = s.processInstances === 1 ? 'Start with one Map Instance per map-server process.' : `Do not adopt ${s.processInstances} instances/process until each sibling preserves its own pass gates under simultaneous load.`;
+        return {pass,level,next,density,gates:gates(s)};
+      };
+      return {fields,state,label,gates,qualify};
+    })();
+
+    let current = CapacityModel.state(); let activeScenario = 0; let scenarioStep = 0;
+    const scenarios = [
+      { title:'1. Prove the public floor', copy:'A representative 20-occupant Map Instance includes dense hunting, party views, projectile and area attacks, Ground Drops, checkpoints, and forced-settlement bursts. Watch that all gates pass without treating headroom as a 50-player promise.', steps:[{occupancy:20,processInstances:1,tickP95:18,tickP99:28,debt:0,down:54,up:8,egress:12,checkpointAge:65,dbP95:45,dbP99:110,commandBacklog:0,monthlyCost:850,serviceCap:500}] },
+      { title:'2. Validate before raising a cap', copy:'Now enter a 50-player result where network and durable traffic still pass. This makes 50 eligible to validate; it does not silently turn 100 into the launch target.', steps:[{occupancy:50,processInstances:1,tickP95:23,tickP99:37,debt:0,down:74,up:13,egress:38,checkpointAge:92,dbP95:72,dbP99:190,commandBacklog:0,monthlyCost:980,serviceCap:500}] },
+      { title:'3. Reject unsafe density', copy:'Two crowded Map Instances share one process. Although each looks plausible alone, tick debt rejects the density choice. The correct reaction is one instance/process, not a lower simulation rate.', steps:[{occupancy:50,processInstances:2,tickP95:31,tickP99:55,debt:4,down:76,up:14,egress:39,checkpointAge:104,dbP95:91,dbP99:230,commandBacklog:12,monthlyCost:960,serviceCap:500}] },
+      { title:'4. Keep 100 stretch-only', copy:'A 100-player synthetic run misses its tick and consumer-bandwidth gates. It remains valuable evidence of the bottleneck, but public launch stays at the highest previously proven cap.', steps:[{occupancy:100,processInstances:1,tickP95:43,tickP99:68,debt:8,down:101,up:17,egress:72,checkpointAge:118,dbP95:95,dbP99:240,commandBacklog:0,monthlyCost:1110,serviceCap:500}] }
+    ];
+    const el = id => document.getElementById(id); const fmt = n => Number(n).toLocaleString('en-US',{maximumFractionDigits:1});
+    function renderControls() { el('controls').innerHTML = CapacityModel.fields.map(([key,name,,min,max]) => `<label>${name}<input data-field="${key}" type="number" min="${min}" max="${max}" step="${key === 'debt' ? '0.1' : '1'}" value="${current[key]}"></label>`).join(''); document.querySelectorAll('[data-field]').forEach(input => input.addEventListener('input',() => { current[input.dataset.field] = Number(input.value); render(); })); }
+    function render() { const q = CapacityModel.qualify(current); el('verdict').textContent = q.pass ? `${q.level}: pass` : `${q.level}: blocked`; el('verdict').className = `pill ${q.pass ? 'good' : 'bad'}`; el('summary').innerHTML = `<div class="metric"><span class="label">Qualification</span><strong class="${q.pass?'good':'bad'}">${q.pass?'Pass':'Blocked'}</strong></div><div class="metric"><span class="label">Safe public statement</span><strong>${current.occupancy >= 50 && q.pass ? 'Validate 50' : 'Guarantee 20'}</strong></div><div class="metric"><span class="label">Process posture</span><strong>${current.processInstances}/process</strong></div>`; el('recommendation').innerHTML = `<strong>${q.next}</strong><br>${q.density}`; el('gates').innerHTML = q.gates.map(([name,value,required,ok]) => `<tr><td>${name}</td><td>${value}</td><td>${required}</td><td class="status ${ok?'good':'bad'}">${ok?'PASS':'BLOCKED'}</td></tr>`).join(''); }
+    function applyPatch(patch) { Object.assign(current,patch); renderControls(); render(); }
+    function renderScenarios() { el('tabs').innerHTML = scenarios.map((s,i) => `<button class="tab ${i===activeScenario?'active':''}" data-tab="${i}">${s.title}</button>`).join(''); document.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click',() => { activeScenario=Number(button.dataset.tab); scenarioStep=0; renderScenarios(); })); const s=scenarios[activeScenario]; el('scenario-title').textContent=s.title; el('scenario-copy').textContent=s.copy; el('scenario-next').textContent=scenarioStep<s.steps.length?'Apply measured run':'Case complete'; el('scenario-next').disabled=scenarioStep>=s.steps.length; el('step-status').textContent=`${scenarioStep}/${s.steps.length} evidence step${s.steps.length===1?'':'s'} applied`; }
+    el('scenario-next').addEventListener('click',() => { const s=scenarios[activeScenario]; if (scenarioStep<s.steps.length) { applyPatch(s.steps[scenarioStep++]); renderScenarios(); } }); el('scenario-restart').addEventListener('click',() => { scenarioStep=0; current=CapacityModel.state(); renderControls(); render(); renderScenarios(); });
+    document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click',async () => { if (button.dataset.action==='reset') { current=CapacityModel.state(); renderControls(); render(); } if (button.dataset.action==='apply') render(); if (button.dataset.action==='copy') { const q=CapacityModel.qualify(current); const text=[`Instance capacity evidence — ${q.level}`, ...q.gates.map(([name,value,required,ok]) => `- ${name}: ${value}; ${ok?'PASS':'BLOCKED'} (${required})`), `Recommendation: ${q.next} ${q.density}`].join('\n'); await navigator.clipboard.writeText(text); el('copy-status').textContent='Evidence summary copied'; } }));
+    renderControls(); render(); renderScenarios();
+  </script>
+</body>
+</html>
