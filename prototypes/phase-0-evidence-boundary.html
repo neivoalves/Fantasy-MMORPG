@@ -26,7 +26,7 @@
       color: var(--text);
       font: 15px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
-    button, select, textarea { font: inherit; }
+    button, input, select, textarea { font: inherit; }
     button { color: inherit; }
     .page { width: min(1480px, 100%); margin: 0 auto; padding: 24px; }
     .eyebrow { color: var(--accent); font-size: 12px; font-weight: 850; letter-spacing: .13em; text-transform: uppercase; }
@@ -101,7 +101,7 @@
     .gate-list { margin: 10px 0 0; padding-left: 20px; }
     .gate-list li { margin: 8px 0; }
     .ratings { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; }
-    .ratings select { min-width: 92px; padding: 6px; border: 1px solid var(--line); border-radius: 7px; background: #111a15; color: var(--text); }
+    .ratings input, .ratings select { min-width: 92px; padding: 6px; border: 1px solid var(--line); border-radius: 7px; background: #111a15; color: var(--text); }
     textarea { width: 100%; min-height: 86px; margin-top: 10px; padding: 9px; border: 1px solid var(--line); border-radius: 8px; background: #101713; color: var(--text); resize: vertical; }
     .result { margin-top: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #101713; }
 
@@ -140,19 +140,20 @@
         </div>
         <div id="arena-wrap">
           <canvas id="arena" width="960" height="540" tabindex="0" aria-label="Phase 0 combat arena"></canvas>
-          <div class="arena-help">WASD moves · left-click an enemy for melee · right-click uses the selected skill · hold right-click to repeat · Esc cancels</div>
+          <div class="arena-help">WASD moves · left-click an enemy for Basic Attack · right-click uses the selected Active Skill · hold right-click to repeat · Esc cancels</div>
         </div>
         <div class="controls">
           <div class="control-row">
-            <span class="small">Selected skill:</span>
-            <button class="btn primary active" data-skill="bolt" type="button">Homing bolt <span class="key">1</span></button>
-            <button class="btn" data-skill="burst" type="button">Ground burst <span class="key">2</span></button>
+            <span class="small">Selected Active Skill:</span>
+            <button class="btn primary active" data-skill="homing" type="button">Homing Active Skill <span class="key">1</span></button>
+            <button class="btn" data-skill="falling-star" type="button">Falling Star <span class="key">2</span></button>
             <button class="btn" data-action="cancel" type="button">Cancel <span class="key">Esc</span></button>
           </div>
           <div class="control-row">
-            <button class="btn" data-action="next-pack" type="button">Load next pack</button>
+            <button id="next-pack" class="btn" data-action="next-pack" type="button">Clear this pack to continue</button>
+            <button id="decline-fourth-pack" class="btn" data-action="decline-fourth-pack" type="button" disabled>Decline fourth pack</button>
             <button class="btn danger" data-action="reset" type="button">Reset run</button>
-            <span class="small">Ground burst is a 0.55s hard cast and never auto-approaches. Ordinary damage is omitted: this lab isolates control and clearing.</span>
+            <span class="small">Falling Star is a 0.55s hard cast and never auto-approaches. Ordinary damage is omitted: this lab isolates control and clearing.</span>
           </div>
         </div>
       </div>
@@ -184,7 +185,7 @@
       <div class="panel">
         <div class="panel-head"><h2>Proposed Phase 0 evidence gate</h2><span class="pill">Decision candidate</span></div>
         <div class="content">
-          <p>Run five target-player sessions. Give only a two-minute controls briefing, then ask each player to clear three packs without coaching.</p>
+          <p>Run five target-player sessions. Give only a controls briefing of at most two minutes, then ask each player to clear three packs without coaching. Record every qualifying session below; the fourth pack is offered only after the third clear.</p>
           <ol class="gate-list">
             <li><strong>Control:</strong> at least four of five players rate movement ownership and action predictability 4/5 or better, with no repeated “the game stole control” observation across two players.</li>
             <li><strong>Clearing:</strong> at least four of five rate pack clearing 4/5 or better and voluntarily accept an offered fourth pack.</li>
@@ -199,22 +200,37 @@
         <div class="panel-head"><h2>Your session record</h2><span id="verdict-pill" class="pill">Incomplete</span></div>
         <div class="content">
           <div class="ratings">
+            <label for="participant-id">Participant ID</label>
+            <input id="participant-id" placeholder="e.g. P01" autocomplete="off">
+            <label for="briefing-duration">Controls briefing</label>
+            <select id="briefing-duration"><option value="">Choose</option><option value="under-2">Under two minutes</option><option value="exactly-2">Exactly two minutes</option><option value="over-2">Over two minutes</option></select>
+            <label for="uncoached">Three packs uncoached</label>
+            <select id="uncoached"><option value="">Choose</option><option value="yes">Yes</option><option value="no">No</option></select>
             <label for="movement-rating">Movement ownership</label>
             <select id="movement-rating"><option value="">Choose</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
             <label for="clearing-rating">Pack-clearing enjoyment</label>
             <select id="clearing-rating"><option value="">Choose</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
             <label for="predictability-rating">Action predictability</label>
             <select id="predictability-rating"><option value="">Choose</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
-            <label for="one-more">Would you clear one more pack?</label>
-            <select id="one-more"><option value="">Choose</option><option value="yes">Yes</option><option value="no">No</option></select>
+            <label for="control-loss">Did the game steal control?</label>
+            <select id="control-loss"><option value="">Choose</option><option value="yes">Yes</option><option value="no">No</option></select>
           </div>
           <textarea id="notes" placeholder="What felt surprising, sticky, slow, or satisfying?"></textarea>
           <div class="control-row">
+            <button id="record-session" class="btn primary" type="button">Record session for gate</button>
             <button id="copy-record" class="btn primary" type="button">Copy session record</button>
             <span id="copy-status" class="small"></span>
           </div>
-          <div id="session-result" class="result small">Complete the ratings after playing. One session cannot pass the five-person gate; it tells us whether the candidate is worth approving.</div>
+          <div id="session-result" class="result small">Complete the protocol, clear three packs, accept the offered fourth pack, then record the session. One session cannot pass the five-person gate.</div>
         </div>
+      </div>
+    </section>
+
+    <section class="panel boundary">
+      <div class="panel-head"><h2>Five-session gate assessment</h2><span id="gate-pill" class="pill">0 of 5 recorded</span></div>
+      <div class="content">
+        <p id="gate-result">Record five qualifying target-player sessions here. Two independent “game stole control” observations fail the gate immediately.</p>
+        <ol id="recorded-sessions" class="log"></ol>
       </div>
     </section>
 
@@ -224,7 +240,7 @@
         <div class="boundary-col keep">
           <h3>Carry into the authoritative slice</h3>
           <ul>
-            <li>The approved input grammar and domain-level intents: move, select, basic attack, cast selected skill, cancel.</li>
+            <li>The approved input grammar and domain-level intents: move, select, Basic Attack, cast selected Active Skill, cancel.</li>
             <li>Behavioral acceptance cases for manual override, approach, fixed-target projectiles, range rejection, and hard-cast interruption.</li>
             <li>Tuned ranges, timings, camera framing, feedback cues, and evidence records as starting hypotheses—not immutable constants.</li>
             <li>Only licensed audiovisual assets that materially affected the validated feel and are fit for the shipped client.</li>
@@ -271,7 +287,8 @@
       const packs = [
         [[555,206],[610,176],[666,208],[590,250],[651,263],[704,244],[626,305],[714,306]],
         [[470,156],[528,139],[585,177],[650,148],[498,224],[563,236],[626,217],[688,239],[535,295],[610,307]],
-        [[520,126],[584,123],[648,147],[706,185],[486,205],[550,213],[616,211],[680,251],[505,286],[572,301],[639,307],[704,327]]
+        [[520,126],[584,123],[648,147],[706,185],[486,205],[550,213],[616,211],[680,251],[505,286],[572,301],[639,307],[704,327]],
+        [[495,108],[558,118],[622,108],[686,134],[741,175],[461,185],[524,190],[588,197],[652,190],[716,222],[492,260],[556,271],[620,266],[684,284]]
       ];
       const enemy = (point, index) => ({ id: `enemy-${index + 1}`, x: point[0], y: point[1], hp: 100, alive: true });
       const event = (state, message) => {
@@ -286,7 +303,7 @@
         return {
           time: 0, packIndex, packStartedAt: 0,
           player: { x: 270, y: 270, facing: 0, move: { x: 0, y: 0 } },
-          enemies: packs[packIndex].map(enemy), selectedId: null, selectedSkill: "bolt",
+          enemies: packs[packIndex].map(enemy), selectedId: null, selectedSkill: "homing",
           autoApproach: null, cast: null, projectiles: [], effects: [], nextProjectileId: 1,
           cooldowns: { basic: 0, bolt: 0, burst: 0 },
           metrics: { kills: 0, attacks: 0, casts: 0, overrides: 0, rejected: 0, packClearTimes: [] },
@@ -306,53 +323,53 @@
         }
       }
 
-      function melee(state, target) {
+      function basicAttack(state, target) {
         state.cooldowns.basic = CONFIG.basicCooldown;
         state.metrics.attacks += 1;
         state.player.facing = Math.atan2(target.y - state.player.y, target.x - state.player.x);
-        damage(state, target, CONFIG.meleeDamage, "Melee");
-        if (target.alive) event(state, `Melee hit; ${target.hp} health remains.`);
+        damage(state, target, CONFIG.meleeDamage, "Basic Attack");
+        if (target.alive) event(state, `Basic Attack hit; ${target.hp} health remains.`);
       }
 
-      function requestMelee(state, id) {
+      function requestBasicAttack(state, id) {
         const target = state.enemies.find(item => item.id === id && item.alive);
-        if (!target) { event(state, "Melee rejected: select a living enemy."); return; }
+        if (!target) { event(state, "Basic Attack rejected: select a living enemy."); return; }
         state.selectedId = target.id;
         if (state.cooldowns.basic > 0) return;
-        if (dist(state.player, target) <= CONFIG.meleeRange) melee(state, target);
+        if (dist(state.player, target) <= CONFIG.meleeRange) basicAttack(state, target);
         else {
           state.autoApproach = { targetId: target.id };
-          event(state, "Melee queued; auto-approaching until in range.");
+          event(state, "Basic Attack queued; auto-approaching until in range.");
         }
       }
 
       function requestBolt(state, id) {
         const target = state.enemies.find(item => item.id === id && item.alive) || currentTarget(state);
-        if (!target) { state.metrics.rejected += 1; event(state, "Bolt rejected: no living target."); return; }
+        if (!target) { state.metrics.rejected += 1; event(state, "Homing Active Skill rejected: no living target."); return; }
         state.selectedId = target.id;
         if (state.cooldowns.bolt > 0) return;
         if (dist(state.player, target) > CONFIG.boltRange) {
           state.autoApproach = { targetId: target.id, bolt: true };
-          event(state, "Bolt queued; auto-approaching until in range.");
+          event(state, "Homing Active Skill queued; auto-approaching until in range.");
           return;
         }
         state.cooldowns.bolt = CONFIG.boltCooldown;
         state.metrics.casts += 1;
         state.projectiles.push({ id: state.nextProjectileId++, x: state.player.x, y: state.player.y, targetId: target.id });
-        event(state, "Homing bolt launched at its fixed target.");
+        event(state, "Homing Active Skill launched at its fixed target.");
       }
 
       function requestBurst(state, point) {
         if (state.cooldowns.burst > 0 || state.cast) return;
         if (dist(state.player, point) > CONFIG.burstRange) {
           state.metrics.rejected += 1;
-          event(state, "Ground burst rejected: point is out of range; no auto-approach.");
+          event(state, "Falling Star rejected: point is out of range; no auto-approach.");
           return;
         }
         state.autoApproach = null;
         state.cast = { point, remaining: CONFIG.burstCast };
         state.metrics.casts += 1;
-        event(state, "Ground point locked; 0.55s hard cast started.");
+        event(state, "Falling Star point locked; 0.55s hard cast started.");
       }
 
       function tick(state, seconds) {
@@ -373,7 +390,7 @@
             if (dist(state.player, target) <= wantedRange) {
               const bolt = state.autoApproach.bolt;
               state.autoApproach = null;
-              bolt ? requestBolt(state, target.id) : melee(state, target);
+              bolt ? requestBolt(state, target.id) : basicAttack(state, target);
             } else {
               const direction = unit({ x: target.x - state.player.x, y: target.y - state.player.y });
               state.player.x += direction.x * CONFIG.approachSpeed * dt;
@@ -390,18 +407,18 @@
             state.cast = null;
             state.cooldowns.burst = CONFIG.burstCooldown;
             state.effects.push({ x: point.x, y: point.y, radius: CONFIG.burstRadius, remaining: .45 });
-            living(state).filter(target => dist(target, point) <= CONFIG.burstRadius).forEach(target => damage(state, target, CONFIG.burstDamage, "Ground burst"));
-            event(state, "Ground burst landed at the locked point.");
+            living(state).filter(target => dist(target, point) <= CONFIG.burstRadius).forEach(target => damage(state, target, CONFIG.burstDamage, "Falling Star"));
+            event(state, "Falling Star landed at the locked point.");
           }
         }
 
         const projectiles = [];
         for (const projectile of state.projectiles) {
           const target = state.enemies.find(item => item.id === projectile.targetId && item.alive);
-          if (!target) { event(state, `Bolt ${projectile.id} expired; it did not retarget.`); continue; }
+          if (!target) { event(state, `Homing Active Skill ${projectile.id} expired; it did not retarget.`); continue; }
           const gap = dist(projectile, target);
           const step = CONFIG.boltSpeed * dt;
-          if (gap <= Math.max(step, 14)) damage(state, target, CONFIG.boltDamage, `Bolt ${projectile.id}`);
+          if (gap <= Math.max(step, 14)) damage(state, target, CONFIG.boltDamage, `Homing Active Skill ${projectile.id}`);
           else {
             const direction = unit({ x: target.x - projectile.x, y: target.y - projectile.y });
             projectile.x += direction.x * step;
@@ -431,16 +448,16 @@
             state.player.move = { x: action.x, y: action.y };
             break;
           }
-          case "SELECT_SKILL": state.selectedSkill = action.skill; event(state, `${action.skill === "bolt" ? "Homing bolt" : "Ground burst"} selected.`); break;
-          case "MELEE": requestMelee(state, action.id); break;
-          case "CAST": state.selectedSkill === "bolt" ? requestBolt(state, action.id) : requestBurst(state, action.point); break;
+          case "SELECT_SKILL": state.selectedSkill = action.skill; event(state, `${action.skill === "homing" ? "Homing Active Skill" : "Falling Star"} selected.`); break;
+          case "BASIC_ATTACK": requestBasicAttack(state, action.id); break;
+          case "CAST": state.selectedSkill === "homing" ? requestBolt(state, action.id) : requestBurst(state, action.point); break;
           case "DEFEAT": damage(state, state.enemies.find(item => item.id === action.id), 1000, "Guided case"); break;
           case "CANCEL": state.autoApproach = null; state.cast = null; event(state, "Current intent cancelled; target selection preserved."); break;
           case "TICK": tick(state, action.seconds); break;
         }
         return state;
       }
-      return Object.freeze({ CONFIG, initialState, reduce, living });
+      return Object.freeze({ CONFIG, packCount: packs.length, initialState, reduce, living });
     })();
 
     let state = PhaseZeroModel.initialState();
@@ -451,22 +468,34 @@
     let cursor = { x: 600, y: 270 };
     let rightHold = null;
     let runClearTimes = [];
+    let requiredPackDiagnostics = [];
+    let fourthPackDecision = null;
+    const gateSessions = [];
+
+    function packDiagnostics() {
+      return {
+        elapsedSeconds: Number(state.time.toFixed(1)),
+        kills: state.metrics.kills,
+        manualOverrides: state.metrics.overrides,
+        rejectedCasts: state.metrics.rejected
+      };
+    }
 
     const scenarios = [
       {
         name: "Movement owns control",
-        copy: "Queue an out-of-range melee attack, advance the approach, then override it. The queued action must disappear immediately while target selection remains.",
+        copy: "Queue an out-of-range Basic Attack, advance the approach, then override it. The queued action must disappear immediately while target selection remains.",
         steps: [
-          ["Queue distant melee", { type: "MELEE", id: "enemy-8" }],
+          ["Queue distant Basic Attack", { type: "BASIC_ATTACK", id: "enemy-8" }],
           ["Advance approach", [{ type: "TICK", seconds: .05 },{ type: "TICK", seconds: .05 },{ type: "TICK", seconds: .05 },{ type: "TICK", seconds: .05 }]],
           ["Override with WASD", [{ type: "MOVE", x: 0, y: 1 },{ type: "TICK", seconds: .05 },{ type: "MOVE", x: 0, y: 0 }]]
         ]
       },
       {
         name: "Ground cast is deliberate",
-        copy: "Place a burst inside range, then move. The cast must stop. Next, try an out-of-range point: it must reject without walking the player.",
+        copy: "Place Falling Star inside range, then move. The cast must stop. Next, try an out-of-range point: it must reject without walking the player.",
         steps: [
-          ["Select ground burst", { type: "SELECT_SKILL", skill: "burst" }],
+          ["Select Falling Star", { type: "SELECT_SKILL", skill: "falling-star" }],
           ["Start nearby cast", { type: "CAST", point: { x: 430, y: 270 } }],
           ["Move to interrupt", [{ type: "MOVE", x: 1, y: 0 },{ type: "TICK", seconds: .05 },{ type: "MOVE", x: 0, y: 0 }]],
           ["Try distant point", { type: "CAST", point: { x: 820, y: 90 } }]
@@ -474,9 +503,9 @@
       },
       {
         name: "Projectile stays faithful",
-        copy: "Launch a bolt, then defeat its target with melee. On the next tick, the projectile must expire rather than jumping to another enemy.",
+        copy: "Launch the Homing Active Skill, then defeat its target with Basic Attack. On the next tick, the projectile must expire rather than jumping to another enemy.",
         steps: [
-          ["Select homing bolt", { type: "SELECT_SKILL", skill: "bolt" }],
+          ["Select Homing Active Skill", { type: "SELECT_SKILL", skill: "homing" }],
           ["Launch at nearest foe", { type: "CAST", id: "enemy-1", point: { x: 555, y: 206 } }],
           ["Mark target defeated", { type: "DEFEAT", id: "enemy-1" }],
           ["Advance projectile", { type: "TICK", seconds: .05 }]
@@ -547,10 +576,10 @@
       const alive = PhaseZeroModel.living(state).length;
       const latestClear = state.metrics.packClearTimes.at(-1);
       const rows = [
-        ["Pack", `${state.packIndex + 1} of 3 · ${alive} enemies remain`],
+        ["Pack", state.packIndex < 3 ? `${state.packIndex + 1} of 3 · ${alive} enemies remain` : `Optional fourth pack · ${alive} enemies remain`],
         ["Movement", state.player.move.x || state.player.move.y ? "Manual WASD" : state.autoApproach ? "Auto-approach" : "Stationary"],
         ["Action", state.cast ? `Hard cast (${Math.max(0, state.cast.remaining).toFixed(2)}s)` : state.autoApproach ? "Waiting for range" : "Ready"],
-        ["Selected skill", state.selectedSkill === "bolt" ? "Homing bolt" : "Ground burst"],
+        ["Selected Active Skill", state.selectedSkill === "homing" ? "Homing Active Skill" : "Falling Star"],
         ["Kills", state.metrics.kills],
         ["Kills / minute", state.time ? (state.metrics.kills / state.time * 60).toFixed(1) : "—"],
         ["Manual overrides", state.metrics.overrides],
@@ -561,7 +590,13 @@
       document.querySelector("#state-grid").innerHTML = rows.map(([label, value], index) => `<dt>${label}</dt><dd class="${index === 9 ? "warn" : ""}">${value}</dd>`).join("");
       document.querySelector("#event-log").innerHTML = state.events.map(item => `<li>${item}</li>`).join("");
       document.querySelector("#clock").textContent = `${state.time.toFixed(1)}s local simulation`;
-      document.querySelector("#pack-label").textContent = state.packCleared ? `Pack ${state.packIndex + 1} cleared` : `Pack ${state.packIndex + 1} of 3`;
+      const nextPack = document.querySelector("#next-pack");
+      const declineFourthPack = document.querySelector("#decline-fourth-pack");
+      const isFourth = state.packIndex === 3;
+      document.querySelector("#pack-label").textContent = state.packCleared ? (isFourth ? "Optional fourth pack cleared" : `Pack ${state.packIndex + 1} cleared`) : (isFourth ? "Optional fourth pack" : `Pack ${state.packIndex + 1} of 3`);
+      nextPack.disabled = !state.packCleared || isFourth || fourthPackDecision === "declined";
+      nextPack.textContent = !state.packCleared ? "Clear this pack to continue" : isFourth ? "Fourth pack accepted" : fourthPackDecision === "declined" ? "Fourth pack declined" : state.packIndex === 2 ? "Accept fourth pack" : "Load next uncoached pack";
+      declineFourthPack.disabled = !(state.packIndex === 2 && state.packCleared) || fourthPackDecision !== null;
       document.querySelectorAll("[data-skill]").forEach(button => button.classList.toggle("active", button.dataset.skill === state.selectedSkill));
     }
 
@@ -586,7 +621,7 @@
     arena.addEventListener("pointermove", event => cursor = canvasPoint(event));
     arena.addEventListener("click", event => {
       const target = enemyAt(canvasPoint(event));
-      if (target) dispatch({ type: "MELEE", id: target.id });
+      if (target) dispatch({ type: "BASIC_ATTACK", id: target.id });
       arena.focus();
     });
     arena.addEventListener("pointerdown", event => {
@@ -610,12 +645,25 @@
       const action = event.target.closest("[data-action]")?.dataset.action;
       if (skill) dispatch({ type: "SELECT_SKILL", skill });
       if (action === "cancel") dispatch({ type: "CANCEL" });
-      if (action === "reset") { runClearTimes = []; state = PhaseZeroModel.initialState(); render(); }
+      if (action === "reset") { runClearTimes = []; requiredPackDiagnostics = []; fourthPackDecision = null; state = PhaseZeroModel.initialState(); render(); renderVerdict(); }
       if (action === "next-pack") {
-        if (state.packCleared) runClearTimes.push(...state.metrics.packClearTimes);
-        const next = Math.min(2, state.packIndex + 1);
+        if (!state.packCleared || state.packIndex === PhaseZeroModel.packCount - 1) return;
+        runClearTimes.push(...state.metrics.packClearTimes);
+        if (state.packIndex < 3) requiredPackDiagnostics.push(packDiagnostics());
+        const next = state.packIndex + 1;
+        if (next === 3) fourthPackDecision = "accepted";
         state = PhaseZeroModel.initialState(next);
         render();
+        renderVerdict();
+      }
+      if (action === "decline-fourth-pack" && state.packIndex === 2 && state.packCleared) {
+        if (requiredPackDiagnostics.length === 2) {
+          runClearTimes.push(...state.metrics.packClearTimes);
+          requiredPackDiagnostics.push(packDiagnostics());
+        }
+        fourthPackDecision = "declined";
+        render();
+        renderVerdict();
       }
     });
 
@@ -633,8 +681,8 @@
     window.addEventListener("keydown", event => {
       const key = event.key.toLowerCase();
       if (["w","a","s","d"].includes(key)) { event.preventDefault(); pressed.add(key); dispatch({ type: "MOVE", ...movementVector() }); }
-      if (key === "1") dispatch({ type: "SELECT_SKILL", skill: "bolt" });
-      if (key === "2") dispatch({ type: "SELECT_SKILL", skill: "burst" });
+      if (key === "1") dispatch({ type: "SELECT_SKILL", skill: "homing" });
+      if (key === "2") dispatch({ type: "SELECT_SKILL", skill: "falling-star" });
       if (key === "escape") dispatch({ type: "CANCEL" });
     });
     window.addEventListener("keyup", event => {
@@ -643,36 +691,99 @@
     });
 
     function sessionRecord() {
+      const packClearSeconds = [...runClearTimes, ...state.metrics.packClearTimes].map(value => Number(value.toFixed(1)));
+      const completedRequiredDiagnostics = requiredPackDiagnostics.length === 3
+        ? requiredPackDiagnostics
+        : state.packIndex === 2 && state.packCleared
+          ? [...requiredPackDiagnostics, packDiagnostics()]
+          : requiredPackDiagnostics;
+      const diagnosticTotals = completedRequiredDiagnostics.reduce((totals, diagnostic) => ({
+        elapsedSeconds: totals.elapsedSeconds + diagnostic.elapsedSeconds,
+        kills: totals.kills + diagnostic.kills,
+        manualOverrides: totals.manualOverrides + diagnostic.manualOverrides,
+        rejectedCasts: totals.rejectedCasts + diagnostic.rejectedCasts
+      }), { elapsedSeconds: 0, kills: 0, manualOverrides: 0, rejectedCasts: 0 });
       return {
         prototype: "Phase 0 evidence & carry-forward boundary",
+        participantId: document.querySelector("#participant-id").value.trim() || null,
+        protocol: {
+          controlsBriefing: document.querySelector("#briefing-duration").value || null,
+          threePacksUncoached: document.querySelector("#uncoached").value || null
+        },
         ratings: {
           movementOwnership: document.querySelector("#movement-rating").value || null,
           packClearingEnjoyment: document.querySelector("#clearing-rating").value || null,
-          actionPredictability: document.querySelector("#predictability-rating").value || null,
-          voluntarilyClearOneMorePack: document.querySelector("#one-more").value || null
+          actionPredictability: document.querySelector("#predictability-rating").value || null
         },
         observed: {
-          pack: state.packIndex + 1, kills: state.metrics.kills, elapsedSeconds: Number(state.time.toFixed(1)),
-          killsPerMinute: state.time ? Number((state.metrics.kills / state.time * 60).toFixed(1)) : null,
-          manualOverrides: state.metrics.overrides, rejectedCasts: state.metrics.rejected,
-          packClearSeconds: [...runClearTimes, ...state.metrics.packClearTimes].map(value => Number(value.toFixed(1)))
+          completedUncoachedPacks: completedRequiredDiagnostics.length,
+          packClearSeconds: packClearSeconds.slice(0, 3),
+          kills: diagnosticTotals.kills,
+          elapsedSeconds: diagnosticTotals.elapsedSeconds,
+          killsPerMinute: diagnosticTotals.elapsedSeconds ? Number((diagnosticTotals.kills / diagnosticTotals.elapsedSeconds * 60).toFixed(1)) : null,
+          manualOverrides: diagnosticTotals.manualOverrides,
+          rejectedCasts: diagnosticTotals.rejectedCasts,
+          fourthPackDecision,
+          gameStoleControl: document.querySelector("#control-loss").value || null
         },
         notes: document.querySelector("#notes").value.trim()
       };
     }
 
+    function sessionIsEligible(record) {
+      return Boolean(record.participantId)
+        && ["under-2", "exactly-2"].includes(record.protocol.controlsBriefing)
+        && record.protocol.threePacksUncoached === "yes"
+        && record.observed.completedUncoachedPacks === 3
+        && Boolean(record.observed.fourthPackDecision)
+        && Object.values(record.ratings).every(Boolean)
+        && Boolean(record.observed.gameStoleControl);
+    }
+
+    function supportsGate(record) {
+      return sessionIsEligible(record)
+        && Number(record.ratings.movementOwnership) >= 4
+        && Number(record.ratings.packClearingEnjoyment) >= 4
+        && Number(record.ratings.actionPredictability) >= 4
+        && record.observed.fourthPackDecision === "accepted";
+    }
+
+    function renderGateAssessment() {
+      const controlLosses = gateSessions.filter(record => record.observed.gameStoleControl === "yes").length;
+      const supportingSessions = gateSessions.filter(supportsGate).length;
+      const complete = gateSessions.length === 5;
+      const failed = controlLosses >= 2;
+      const passed = complete && !failed && supportingSessions >= 4;
+      document.querySelector("#gate-pill").textContent = `${gateSessions.length} of 5 recorded`;
+      document.querySelector("#gate-result").textContent = failed
+        ? "Gate fails: two independent sessions recorded that the game stole control. Tune and retest."
+        : passed
+          ? "Gate supports iteration: at least four of five qualifying sessions met all three 4/5 ratings, accepted the fourth pack, and no repeated control-loss observation was recorded."
+          : `Record ${5 - gateSessions.length} more qualifying session${5 - gateSessions.length === 1 ? "" : "s"}. ${supportingSessions} currently meet the subjective bar; two control-loss observations fail the gate.`;
+      document.querySelector("#recorded-sessions").innerHTML = gateSessions.map(record => `<li>${record.participantId}: ${supportsGate(record) ? "supports gate" : "does not support gate"} · fourth pack: ${record.observed.fourthPackDecision} · control loss: ${record.observed.gameStoleControl}</li>`).join("");
+    }
+
     function renderVerdict() {
       const record = sessionRecord();
-      const complete = Object.values(record.ratings).every(Boolean);
-      const positive = complete && Number(record.ratings.movementOwnership) >= 4 && Number(record.ratings.packClearingEnjoyment) >= 4 && Number(record.ratings.actionPredictability) >= 4 && record.ratings.voluntarilyClearOneMorePack === "yes";
-      document.querySelector("#verdict-pill").textContent = !complete ? "Incomplete" : positive ? "Candidate supports gate" : "Candidate needs revision";
-      document.querySelector("#session-result").textContent = !complete
-        ? "Complete the ratings after playing. One session cannot pass the five-person gate; it tells us whether the candidate is worth approving."
+      const eligible = sessionIsEligible(record);
+      const positive = supportsGate(record);
+      document.querySelector("#verdict-pill").textContent = !eligible ? "Protocol incomplete" : positive ? "Session supports gate" : "Session needs revision";
+      document.querySelector("#session-result").textContent = !eligible
+        ? "Use a unique participant ID, record a controls-only briefing of at most two minutes, clear three uncoached packs, make a fourth-pack decision, and complete every rating before recording."
         : positive
-          ? "This session meets the proposed subjective bar. Four more independent target-player sessions would be needed to evaluate the Phase 0 gate."
-          : "This session does not meet the proposed bar. Capture the surprise in notes, tune only what affects the evidence, and retest.";
+          ? "This qualifying session meets the subjective bar. Record it, then evaluate the five-session gate."
+          : "This qualifying session does not meet the subjective bar. Capture the surprise in notes, tune only what affects the evidence, and retest.";
     }
-    document.querySelectorAll("select, textarea").forEach(input => input.addEventListener("input", renderVerdict));
+    document.querySelectorAll("input, select, textarea").forEach(input => input.addEventListener("input", renderVerdict));
+    document.querySelector("#record-session").addEventListener("click", () => {
+      const record = sessionRecord();
+      if (!sessionIsEligible(record)) { document.querySelector("#copy-status").textContent = "Session is not eligible to record yet."; return; }
+      if (gateSessions.some(item => item.participantId === record.participantId)) { document.querySelector("#copy-status").textContent = "That participant is already recorded."; return; }
+      if (gateSessions.length === 5) { document.querySelector("#copy-status").textContent = "Five sessions are already recorded; reset the page to begin a new gate."; return; }
+      gateSessions.push(record);
+      document.querySelector("#copy-status").textContent = "Session recorded for the gate.";
+      renderGateAssessment();
+    });
     document.querySelector("#copy-record").addEventListener("click", async () => {
       const text = JSON.stringify(sessionRecord(), null, 2);
       try { await navigator.clipboard.writeText(text); document.querySelector("#copy-status").textContent = "Copied."; }
@@ -688,6 +799,7 @@
     }
     resetCase();
     renderVerdict();
+    renderGateAssessment();
     requestAnimationFrame(frame);
   </script>
 </body>
