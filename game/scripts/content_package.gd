@@ -1,15 +1,24 @@
 class_name ContentPackage
 extends RefCounted
 
-const SCHEMA_VERSION := "content.schema.v1"
-const DEFINITION_GROUPS := ["classes", "skills", "monsters", "maps"]
+const SCHEMA_VERSION := "content.schema.v2"
+const DEFINITION_GROUPS := ["classes", "skills", "traits", "monsters", "maps"]
 const REQUIRED_COMPATIBILITY := {
 	"protocol": "gameplay.protocol.v1",
 	"interface": "combat.interface.v1",
-	"schema": "content.schema.v1",
+	"schema": "content.schema.v2",
 	"server_content": "server_content.v1",
 	"display": "phase_0.display.v1"
 }
+const SKILL_EFFECT_CONTRACTS := {
+	"damage_target": {"targeting": ["selected_enemy"], "fields": []}, "charge": {"targeting": ["selected_enemy"], "fields": []},
+	"damage_line": {"targeting": ["selected_enemy"], "fields": ["radius"]}, "damage_area": {"targeting": ["selected_enemy", "ground", "self"], "fields": ["radius"]},
+	"damage_chain": {"targeting": ["selected_enemy"], "fields": ["radius", "chain_count"]}, "channel_damage_area": {"targeting": ["self"], "fields": ["radius", "duration_seconds", "tick_seconds"]},
+	"damage_reduction": {"targeting": ["self"], "fields": ["duration_seconds", "damage_reduction"]}, "barrier": {"targeting": ["friendly"], "fields": ["barrier_base", "duration_seconds"]},
+	"heal": {"targeting": ["friendly"], "fields": ["heal"]}, "damage_buff": {"targeting": ["self"], "fields": ["duration_seconds", "damage_bonus"]},
+	"sanctuary": {"targeting": ["ground"], "fields": ["radius", "cast_seconds", "heal"]}
+}
+const TRAIT_EFFECT_CONTRACTS := {"three_hit_vigor": ["duration_seconds", "health_bonus", "heal"], "three_hit_mana_refund": ["mana_refund"], "overheal_barrier": ["duration_seconds"]}
 
 static func admit_from_file(path: String, runtime_simulation: String) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -33,6 +42,7 @@ static func admit_document(document: Dictionary, runtime_simulation: String) -> 
 		"definitions": {
 			"classes": document.classes,
 			"skills": document.skills,
+			"traits": document.traits,
 			"monsters": document.monsters,
 			"maps": document.maps
 		}
@@ -45,6 +55,7 @@ static func admit_document(document: Dictionary, runtime_simulation: String) -> 
 		"definitions": {
 			"classes": _display_definitions(document.classes),
 			"skills": _display_definitions(document.skills),
+			"traits": _display_definitions(document.traits),
 			"monsters": _display_definitions(document.monsters),
 			"maps": _display_definitions(document.maps)
 		}
@@ -87,45 +98,66 @@ static func _validate(document: Dictionary, runtime_simulation: String) -> Strin
 			identities[definition.id] = true
 			group_identities[definition.id] = true
 	for class_definition in document.classes:
-		if not _has_fields(class_definition, ["basic_attack_id", "active_skill_ids"]):
-			return "Every class requires Basic Attack and Active Skill references."
+		if not _has_fields(class_definition, ["basic_attack_id", "active_skill_ids", "passive_trait_id", "base_energy", "base_agility", "build_paths"]):
+			return "Every class requires Basic Attack, five Active Skills, a Passive Trait, Energy, and Agility."
 		if not identities_by_group["skills"].has(class_definition.basic_attack_id):
 			return "Class references a missing Basic Attack: %s." % class_definition.basic_attack_id
 		var basic_attack_definition: Dictionary = _definition_by_id(document.skills, class_definition.basic_attack_id)
 		if basic_attack_definition.kind != "Basic Attack" or basic_attack_definition.targeting != "selected_enemy":
 			return "Class Basic Attack must reference a selected-enemy Basic Attack Skill."
-		if not (class_definition.active_skill_ids is Array) or class_definition.active_skill_ids.is_empty():
-			return "Every class requires at least one Active Skill reference."
-		var has_targeted_active_skill := false
-		var has_ground_active_skill := false
+		if not (class_definition.active_skill_ids is Array) or class_definition.active_skill_ids.size() != 5:
+			return "Every class requires exactly five Active Skill references."
 		for skill_id in class_definition.active_skill_ids:
 			if not identities_by_group["skills"].has(skill_id):
 				return "Class references a missing Active Skill: %s." % skill_id
 			var active_skill_definition: Dictionary = _definition_by_id(document.skills, skill_id)
 			if active_skill_definition.kind != "Active Skill":
 				return "Class Active Skill reference must name an Active Skill."
-			has_targeted_active_skill = has_targeted_active_skill or active_skill_definition.targeting == "selected_enemy"
-			has_ground_active_skill = has_ground_active_skill or active_skill_definition.targeting == "ground"
-		if not has_targeted_active_skill or not has_ground_active_skill:
-			return "This runtime requires each class to define selected-enemy and ground Active Skills."
+		if not identities_by_group["traits"].has(class_definition.passive_trait_id):
+			return "Class references a missing Passive Trait: %s." % class_definition.passive_trait_id
+		if not _is_positive_number(class_definition.base_energy) or not _is_positive_number(class_definition.base_agility):
+			return "Class Energy and Agility must be positive."
+		if not (class_definition.build_paths is Array) or class_definition.build_paths.size() < 2:
+			return "Every class requires its approved build paths."
+		for build_path in class_definition.build_paths:
+			if not (build_path is Dictionary) or not _has_fields(build_path, ["id", "display_name", "energy", "agility"]) or not _is_definition_id(build_path.id) or not _is_positive_number(build_path.energy) or not _is_positive_number(build_path.agility):
+				return "Every build path requires an identity, display name, Energy, and Agility."
 	for map_definition in document.maps:
-		if not _has_fields(map_definition, ["monster_ids"]) or not (map_definition.monster_ids is Array) or map_definition.monster_ids.is_empty():
-			return "Every Map requires at least one monster reference."
+		if not _has_fields(map_definition, ["monster_ids", "barrier_cap_ratio"]) or not (map_definition.monster_ids is Array) or map_definition.monster_ids.is_empty() or not _is_positive_number(map_definition.barrier_cap_ratio) or map_definition.barrier_cap_ratio > 1:
+			return "Every Map requires monster references and a valid Barrier cap ratio."
 		for monster_id in map_definition.monster_ids:
 			if not identities_by_group["monsters"].has(monster_id):
 				return "Map references a missing monster: %s." % monster_id
 	for skill_definition in document.skills:
-		if not _has_fields(skill_definition, ["kind", "targeting", "damage", "range", "cooldown_seconds"]):
-			return "Every Skill requires kind, targeting, damage, range, and cooldown_seconds."
-		if skill_definition.kind not in ["Basic Attack", "Active Skill"] or skill_definition.targeting not in ["selected_enemy", "ground"]:
+		if not _has_fields(skill_definition, ["kind", "targeting", "effect", "damage", "range", "cooldown_seconds", "mana_cost", "energy_required"]):
+			return "Every Skill requires its kind, targeting, effect, combat values, Mana, and Energy."
+		if skill_definition.kind not in ["Basic Attack", "Active Skill"] or skill_definition.targeting not in ["selected_enemy", "ground", "self", "friendly"]:
 			return "Skill has an unsupported kind or targeting contract: %s." % skill_definition.id
-		if not _is_positive_number(skill_definition.damage) or not _is_positive_number(skill_definition.range) or not _is_positive_number(skill_definition.cooldown_seconds):
-			return "Skill values must be positive: %s." % skill_definition.id
+		if not _is_nonnegative_number(skill_definition.damage) or not _is_positive_number(skill_definition.range) or not _is_positive_number(skill_definition.cooldown_seconds) or not _is_nonnegative_number(skill_definition.mana_cost) or not _is_nonnegative_number(skill_definition.energy_required):
+			return "Skill values must be valid: %s." % skill_definition.id
+		if skill_definition.kind == "Basic Attack" and (skill_definition.mana_cost != 0 or skill_definition.energy_required != 0):
+			return "Basic Attacks must be Mana-free and cannot require Energy: %s." % skill_definition.id
+		if skill_definition.kind == "Active Skill" and (skill_definition.mana_cost <= 0 or skill_definition.energy_required <= 0):
+			return "Active Skills require fixed Mana and Qualifying Energy: %s." % skill_definition.id
+		if not SKILL_EFFECT_CONTRACTS.has(skill_definition.effect):
+			return "Skill has an unsupported effect contract: %s." % skill_definition.id
+		var effect_contract: Dictionary = SKILL_EFFECT_CONTRACTS[skill_definition.effect]
+		if not effect_contract.targeting.has(skill_definition.targeting) or not _has_fields(skill_definition, effect_contract.fields):
+			return "Skill effect contract is incomplete or has invalid targeting: %s." % skill_definition.id
+		for field in effect_contract.fields:
+			if not _is_positive_number(skill_definition[field]):
+				return "Skill effect values must be positive: %s." % skill_definition.id
 		if skill_definition.targeting == "ground" and (not _has_fields(skill_definition, ["cast_seconds", "radius"]) or not _is_positive_number(skill_definition.cast_seconds) or not _is_positive_number(skill_definition.radius)):
 			return "Ground-targeted Skill requires positive cast_seconds and radius: %s." % skill_definition.id
 	for monster_definition in document.monsters:
 		if not _has_fields(monster_definition, ["maximum_health"]) or not _is_positive_number(monster_definition.maximum_health):
 			return "Every monster requires positive maximum_health."
+	for trait_definition in document.traits:
+		if not _has_fields(trait_definition, ["kind", "effect"]) or trait_definition.kind != "Passive Trait" or not TRAIT_EFFECT_CONTRACTS.has(trait_definition.effect):
+			return "Every trait must be a Passive Trait."
+		for field in TRAIT_EFFECT_CONTRACTS[trait_definition.effect]:
+			if not trait_definition.has(field) or not _is_positive_number(trait_definition[field]):
+				return "Passive Trait effect values must be positive: %s." % trait_definition.id
 	return ""
 
 static func _has_fields(definition: Dictionary, fields: Array) -> bool:
@@ -142,6 +174,9 @@ static func _definition_by_id(definitions: Array, definition_id: String) -> Dict
 
 static func _is_positive_number(value) -> bool:
 	return (value is int or value is float) and value > 0
+
+static func _is_nonnegative_number(value) -> bool:
+	return (value is int or value is float) and value >= 0
 
 static func _display_definitions(definitions: Array) -> Array:
 	var display_definitions: Array = []

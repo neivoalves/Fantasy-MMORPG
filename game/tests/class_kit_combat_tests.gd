@@ -1,0 +1,95 @@
+extends SceneTree
+
+const AuthoritativeCombat = preload("res://online/authoritative_combat.gd")
+
+var failures := 0
+
+func _init() -> void:
+	_test_every_class_has_an_innate_action_five_active_skills_and_passive_trait()
+	_test_every_approved_active_skill_is_accepted_by_its_class()
+	_test_mana_cost_cooldown_and_energy_gate_are_server_authoritative()
+	_test_selected_enemy_active_skills_auto_approach_before_casting()
+	_test_barrier_is_composed_capped_and_absorbs_damage()
+	_test_friendly_active_skill_targets_a_selected_ally()
+	_test_each_class_clears_a_basic_solo_pack()
+	quit(1 if failures > 0 else 0)
+
+func _test_every_class_has_an_innate_action_five_active_skills_and_passive_trait() -> void:
+	var combat := _combat()
+	for class_id in ["class.warrior", "class.mage", "class.cleric"]:
+		var kit: Dictionary = combat.class_kit(class_id)
+		_expect(not kit.basic_attack_id.is_empty(), "%s has its innate Basic Attack" % class_id)
+		_expect(kit.active_skill_ids.size() == 5, "%s has five Active Skills" % class_id)
+		_expect(not kit.passive_trait_id.is_empty(), "%s has one Passive Trait" % class_id)
+
+func _test_mana_cost_cooldown_and_energy_gate_are_server_authoritative() -> void:
+	var combat := _combat()
+	combat.admit({"character_id": "mage.energy", "character_class": "Mage", "build_path": "build.mage.destruction", "authority_generation": 7}, 1)
+	var before_mana: int = combat.character_state("mage.energy").mana
+	var cast: Dictionary = combat.receive_input(1, {"sequence": 1, "action_id": "skill.arcane_lance", "target_id": "monster.1", "authority_generation": 7})
+	_expect(cast.accepted, "Mage Arcane Lance accepts selected-enemy targeting")
+	_expect(combat.character_state("mage.energy").mana == before_mana - 18, "Arcane Lance spends its fixed Mana cost")
+	_expect(combat.receive_input(1, {"sequence": 2, "action_id": "skill.arcane_lance", "target_id": "monster.1", "authority_generation": 7}).reason == "cooldown_active", "per-skill cooldown rejects recast")
+	combat.admit({"character_id": "mage.low_energy", "character_class": "Mage", "build_path": "build.mage.destruction", "authority_generation": 7}, 2)
+	combat.characters["mage.low_energy"].energy = 1
+	_expect(combat.receive_input(2, {"sequence": 1, "action_id": "skill.arcane_lance", "target_id": "monster.1", "authority_generation": 7}).reason == "energy_required", "Active Skills require Qualifying Energy")
+
+func _test_every_approved_active_skill_is_accepted_by_its_class() -> void:
+	for class_id in ["class.warrior", "class.mage", "class.cleric"]:
+		var kit_combat := _combat()
+		var class_label: String = class_id.trim_prefix("class.").capitalize()
+		for action_id in kit_combat.class_kit(class_id).active_skill_ids:
+			var combat := _combat()
+			combat.admit({"character_id": "%s.%s" % [class_id, action_id], "character_class": class_label, "build_path": "build.%s.%s" % [class_label.to_lower(), "greatsword" if class_label == "Warrior" else "destruction" if class_label == "Mage" else "support"], "authority_generation": 7}, 1)
+			var cast: Dictionary = combat.receive_input(1, {"sequence": 1, "action_id": action_id, "target_id": "monster.1", "target_character_id": "%s.%s" % [class_id, action_id], "ground": [360.0, 350.0], "authority_generation": 7})
+			_expect(cast.accepted, "%s is playable through its owning class" % action_id)
+
+func _test_barrier_is_composed_capped_and_absorbs_damage() -> void:
+	var combat := _combat()
+	combat.admit({"character_id": "cleric.support", "character_class": "Cleric", "build_path": "build.cleric.support", "authority_generation": 7}, 1)
+	var cast: Dictionary = combat.receive_input(1, {"sequence": 1, "action_id": "skill.sacred_aegis", "target_character_id": "cleric.support", "authority_generation": 7})
+	_expect(cast.accepted, "Sacred Aegis defaults or targets a friendly character")
+	var state: Dictionary = combat.character_state("cleric.support")
+	_expect(state.barrier > 0 and state.barrier <= state.maximum_health * 0.35, "Barrier contributions obey the Health-relative cap")
+	var health_before: int = state.health
+	combat.apply_damage("cleric.support", state.barrier + 10, "test")
+	_expect(combat.character_state("cleric.support").health == health_before - 10, "Barrier absorbs damage before Health")
+
+func _test_selected_enemy_active_skills_auto_approach_before_casting() -> void:
+	var combat := _combat()
+	combat.admit({"character_id": "warrior.runner", "character_class": "Warrior", "build_path": "build.warrior.greatsword", "authority_generation": 7}, 1, Vector2.ZERO)
+	var result: Dictionary = combat.receive_input(1, {"sequence": 1, "action_id": "skill.cleaving_arc", "target_id": "monster.1", "authority_generation": 7})
+	_expect(result.get("auto_approaching") == true, "selected-enemy Active Skills begin auto-approach when outside their range")
+	for _step in 40:
+		combat.step()
+	_expect(combat.character_state("warrior.runner").mana < 100, "the approached Active Skill casts when the Map Host reaches valid range")
+
+func _test_friendly_active_skill_targets_a_selected_ally() -> void:
+	var combat := _combat()
+	combat.admit({"character_id": "mage.ward", "character_class": "Mage", "build_path": "build.mage.warding", "authority_generation": 7}, 1)
+	combat.admit({"character_id": "ally", "character_class": "Cleric", "build_path": "build.cleric.support", "authority_generation": 7}, 2)
+	var cast: Dictionary = combat.receive_input(1, {"sequence": 1, "action_id": "skill.arcane_barrier", "target_character_id": "ally", "authority_generation": 7})
+	_expect(cast.accepted and combat.character_state("ally").barrier > 0, "friendly Active Skills apply their support outcome to the selected ally")
+
+func _test_each_class_clears_a_basic_solo_pack() -> void:
+	for class_label in ["Warrior", "Mage", "Cleric"]:
+		var combat := _combat({"pack_size": 3, "monster_health": 40})
+		var build_path := "build.%s.%s" % [class_label.to_lower(), "greatsword" if class_label == "Warrior" else "destruction" if class_label == "Mage" else "support"]
+		combat.admit({"character_id": class_label.to_lower(), "character_class": class_label, "build_path": build_path, "authority_generation": 7}, 1)
+		var action_index := 1 if class_label == "Warrior" else 0
+		var action_id: String = combat.class_kit("class.%s" % class_label.to_lower()).active_skill_ids[action_index]
+		combat.receive_input(1, {"sequence": 1, "action_id": action_id, "target_id": "monster.1", "ground": [360.0, 350.0], "authority_generation": 7})
+		for _step in 80:
+			combat.step()
+		_expect(combat.living_monster_count() < 3, "%s has a viable solo pack-clearing action" % class_label)
+
+func _combat(overrides: Dictionary = {}) -> RefCounted:
+	var combat = AuthoritativeCombat.new()
+	combat.configure_class_kits({"authority_generation": 7, "monster_health": overrides.get("monster_health", 140), "pack_size": overrides.get("pack_size", 10)})
+	return combat
+
+func _expect(condition: bool, message: String) -> void:
+	if condition:
+		return
+	failures += 1
+	push_error("Class kit combat test failed: %s" % message)

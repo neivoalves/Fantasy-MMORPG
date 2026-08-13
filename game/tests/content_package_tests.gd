@@ -23,7 +23,7 @@ func _test_accepts_a_complete_compatible_package() -> void:
 	var result = ContentPackage.admit_document(_valid_document(), "phase_0.combat.v1")
 	_expect(result.accepted, "a complete compatible package is admitted")
 	_expect(result.authoritative.digest.length() == 64, "an admitted package has a SHA-256 digest")
-	_expect(result.display.definitions.classes[0].id == "class.mage", "display projection preserves stable IDs")
+	_expect(result.display.definitions.classes[0].id == "class.warrior", "display projection preserves stable IDs")
 
 func _test_digest_is_deterministic() -> void:
 	var first = ContentPackage.admit_document(_valid_document(), "phase_0.combat.v1")
@@ -62,7 +62,7 @@ func _test_rejects_an_incomplete_compatibility_manifest() -> void:
 
 func _test_rejects_a_schema_manifest_mismatch() -> void:
 	var package = _valid_document()
-	package.compatibility_manifest.schema = "content.schema.v2"
+	package.compatibility_manifest.schema = "content.schema.v3"
 	var result = ContentPackage.admit_document(package, "phase_0.combat.v1")
 	_expect(not result.accepted, "a package with a schema manifest mismatch is rejected")
 
@@ -83,19 +83,10 @@ func _test_rejects_an_incompatible_runtime() -> void:
 	_expect(not result.accepted, "a runtime cannot admit a package without an explicit compatibility match")
 
 func _valid_document() -> Dictionary:
-	return {
-		"package_id": "package.phase_0.combat.v1",
-		"schema_version": "content.schema.v1",
-		"compatibility_manifest": {"protocol": "gameplay.protocol.v1", "interface": "combat.interface.v1", "schema": "content.schema.v1", "simulation": "phase_0.combat.v1", "server_content": "server_content.v1", "display": "phase_0.display.v1"},
-		"classes": [{"id": "class.mage", "display_name": "Mage", "basic_attack_id": "skill.arcane_bolt", "active_skill_ids": ["skill.arcane_lance", "skill.falling_star"]}],
-		"skills": [
-			{"id": "skill.arcane_bolt", "display_name": "Arcane Bolt", "kind": "Basic Attack", "targeting": "selected_enemy", "damage": 54, "range": 58, "cooldown_seconds": 0.34},
-			{"id": "skill.arcane_lance", "display_name": "Arcane Lance", "kind": "Active Skill", "targeting": "selected_enemy", "damage": 66, "range": 340, "cooldown_seconds": 0.52},
-			{"id": "skill.falling_star", "display_name": "Falling Star", "kind": "Active Skill", "targeting": "ground", "damage": 86, "range": 290, "cooldown_seconds": 1.15, "cast_seconds": 0.55, "radius": 112}
-		],
-		"monsters": [{"id": "monster.emberling", "display_name": "Emberling", "maximum_health": 140}],
-		"maps": [{"id": "map.phase_0_arena", "display_name": "Phase 0 Arena", "monster_ids": ["monster.emberling"]}]
-	}
+	var file := FileAccess.open("res://content/packages/phase_0_combat.json", FileAccess.READ)
+	var json := JSON.new()
+	json.parse(file.get_as_text())
+	return json.data.duplicate(true)
 
 func _expect(condition: bool, message: String) -> void:
 	if condition:

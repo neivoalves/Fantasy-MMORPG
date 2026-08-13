@@ -86,13 +86,13 @@ session_token=$(curl --fail --silent --show-error \
   "${nakama_url}/v2/account/authenticate/email?create=false" | jq -r '.token')
 test -n "${session_token}"
 
-character=$(character_rpc "${session_token}" "{\"action\":\"create_character\",\"character_name\":\"Aurelia-${run_id}\",\"character_class\":\"Mage\"}")
+character=$(character_rpc "${session_token}" "{\"action\":\"create_character\",\"character_name\":\"Aurelia-${run_id}\",\"character_class\":\"Mage\",\"build_path\":\"build.mage.destruction\"}")
 printf '%s' "${character}" | assert_accepted
 
-character_rpc "${session_token}" '{"action":"create_character","character_name":"Admin","character_class":"Mage"}' | assert_rejected character_name_reserved
-character_rpc "${session_token}" '{"action":"create_character","character_name":"Hateword Hunter","character_class":"Mage"}' | assert_rejected character_name_prohibited
+character_rpc "${session_token}" '{"action":"create_character","character_name":"Admin","character_class":"Mage","build_path":"build.mage.destruction"}' | assert_rejected character_name_reserved
+character_rpc "${session_token}" '{"action":"create_character","character_name":"Hateword Hunter","character_class":"Mage","build_path":"build.mage.destruction"}' | assert_rejected character_name_prohibited
 
-duplicate=$(character_rpc "${session_token}" "{\"action\":\"create_character\",\"character_name\":\"  AURELIA-${run_id}  \",\"character_class\":\"Cleric\"}")
+duplicate=$(character_rpc "${session_token}" "{\"action\":\"create_character\",\"character_name\":\"  AURELIA-${run_id}  \",\"character_class\":\"Cleric\",\"build_path\":\"build.cleric.support\"}")
 printf '%s' "${duplicate}" | assert_rejected character_name_unavailable
 
 selection=$(character_rpc "${session_token}" "{\"action\":\"select_character\",\"character_id\":\"$(printf '%s' "${character}" | jq -r '.character_id')\"}")
@@ -101,9 +101,9 @@ printf '%s' "${selection}" | jq --exit-status '.accepted == true and .character.
 characters=$(character_rpc "${session_token}" '{"action":"list_characters"}')
 printf '%s' "${characters}" | jq --exit-status '.accepted == true and (.characters | length) == 1' >/dev/null
 
-compatibility="{\"protocol\":\"gameplay.protocol.v1\",\"interface\":\"combat.interface.v1\",\"schema\":\"content.schema.v1\",\"simulation\":\"phase_0.combat.v1\",\"server_content\":\"server_content.v1\",\"display\":\"phase_0.display.${run_id}\"}"
-content_package_id="package.phase_0.combat.v1"
-content_package_digest="645526a080578485df3ccd6426525d24c66d9bfbf9a05afa85b19eccabd51390"
+compatibility="{\"protocol\":\"gameplay.protocol.v1\",\"interface\":\"combat.interface.v1\",\"schema\":\"content.schema.v2\",\"simulation\":\"phase_0.combat.v1\",\"server_content\":\"server_content.v1\",\"display\":\"phase_0.display.${run_id}\"}"
+content_package_id="package.phase_0.combat.v2"
+content_package_digest="8d92af06df9ea237fd4bf80d82033067048914c49be5a689610dd1978747fe54"
 instance_one="aurevia-${run_id}-one"
 instance_two="aurevia-${run_id}-two"
 curl --fail --silent --show-error \

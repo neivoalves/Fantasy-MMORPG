@@ -18,6 +18,11 @@ var character_id := ""
 var input_sequence := 0
 var movement_input := Vector2.ZERO
 var pending_basic_target_id := ""
+var pending_action_id := ""
+var pending_action_target_id := ""
+var pending_action_target_character_id := ""
+var pending_action_ground := Vector2.ZERO
+var active_skill_ids: Array = []
 var predicted_position := Vector2(300.0, 390.0)
 var prediction_accumulator := 0.0
 var snapshots := {}
@@ -40,11 +45,28 @@ func set_movement_input(direction: Vector2) -> void:
 func request_basic_attack(monster_id: String) -> void:
 	pending_basic_target_id = monster_id
 
+func request_active_skill(action_id: String, monster_id := "", ground := Vector2.ZERO, target_character_id := "") -> void:
+	if not active_skill_ids.has(action_id):
+		return
+	pending_action_id = action_id
+	pending_action_target_id = monster_id
+	pending_action_target_character_id = target_character_id
+	pending_action_ground = ground
+
 func monster_at(point: Vector2) -> String:
 	for entity_id in snapshots:
 		var entity: Dictionary = snapshots[entity_id]
 		if entity.has("monster_id") and _vector(entity.position).distance_to(point) <= 24.0:
 			return entity.monster_id
+	return ""
+
+func character_at(point: Vector2) -> String:
+	if not character_id.is_empty() and predicted_position.distance_to(point) <= 24.0:
+		return character_id
+	for entity_id in snapshots:
+		var entity: Dictionary = snapshots[entity_id]
+		if entity.has("character_id") and _vector(entity.position).distance_to(point) <= 24.0:
+			return entity.character_id
 	return ""
 
 func _process(delta: float) -> void:
@@ -74,6 +96,7 @@ func _handle_server_message(message: Dictionary) -> void:
 		"admitted":
 			character_id = message.character_id
 			authority_generation = message.authority_generation
+			active_skill_ids = message.get("active_skill_ids", [])
 			admitted.emit(character_id)
 		"admission_rejected":
 			admission_rejected.emit(message.reason)
@@ -93,6 +116,16 @@ func _send_input() -> void:
 	if not pending_basic_target_id.is_empty():
 		input.basic_attack_target_id = pending_basic_target_id
 		pending_basic_target_id = ""
+	if not pending_action_id.is_empty():
+		input.action_id = pending_action_id
+		if not pending_action_target_id.is_empty():
+			input.target_id = pending_action_target_id
+		if not pending_action_target_character_id.is_empty():
+			input.target_character_id = pending_action_target_character_id
+		input.ground = [pending_action_ground.x, pending_action_ground.y]
+		pending_action_id = ""
+		pending_action_target_id = ""
+		pending_action_target_character_id = ""
 	_send(input, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED)
 
 func _receive_snapshot(snapshot: Dictionary) -> void:

@@ -1,6 +1,11 @@
 var ADULT_AGE = 18;
 var VERIFICATION_TTL_MILLIS = 20 * 60 * 1000;
 var PLAYABLE_CLASSES = ["Warrior", "Mage", "Cleric"];
+var PLAYABLE_BUILD_PATHS = {
+  Warrior: ["build.warrior.greatsword", "build.warrior.sword_shield"],
+  Mage: ["build.mage.destruction", "build.mage.warding"],
+  Cleric: ["build.cleric.battle", "build.cleric.support"]
+};
 var RESERVED_CHARACTER_NAMES = ["admin", "gm", "moderator", "support"];
 var PROHIBITED_CHARACTER_NAME_TERMS = ["hateword"];
 var MAP_ADMISSION_TICKET_TTL_MILLIS = 60 * 1000;
@@ -268,7 +273,7 @@ function listCharacters(ctx, nk) {
 }
 
 function createCharacter(ctx, nk, request) {
-  if (PLAYABLE_CLASSES.indexOf(request.character_class) === -1) {
+  if (PLAYABLE_CLASSES.indexOf(request.character_class) === -1 || typeof request.build_path !== "string" || PLAYABLE_BUILD_PATHS[request.character_class].indexOf(request.build_path) === -1) {
     return rejected("class_unavailable");
   }
   var normalizedName = normalizeCharacterName(request.character_name);
@@ -288,7 +293,8 @@ function createCharacter(ctx, nk, request) {
     character_id: characterId,
     account_id: ctx.userId,
     character_name: request.character_name.trim(),
-    character_class: request.character_class
+    character_class: request.character_class,
+    build_path: request.build_path
   };
   try {
     nk.storageWrite([
@@ -507,12 +513,16 @@ function redeemMapAdmission(nk, request) {
     return rejected("gameplay_session_changed");
   }
   var session = sessions[0].value;
+  var characterRecords = nk.storageRead([{ collection: "characters", key: ticket.character_id, userId: ticket.account_id }]);
+  if (characterRecords.length !== 1 || PLAYABLE_CLASSES.indexOf(characterRecords[0].value.character_class) === -1 || typeof characterRecords[0].value.build_path !== "string") {
+    return rejected("class_unavailable");
+  }
   session.state = "Admitted";
   delete session.pending_ticket_digest;
   delete session.pending_ticket_expires_at;
   session.live_admission = mapAdmissionFromTicket(ticket);
   ticket.consumed_by = request.redemption_operation_id;
-  ticket.redemption_result = admissionResult(session, ticket);
+  ticket.redemption_result = admissionResult(session, ticket, characterRecords[0].value.character_class, characterRecords[0].value.build_path);
   if (ticket.reserves_capacity === true) {
     instance.reservation_count -= 1;
     instance.live_admission_count += 1;
@@ -623,14 +633,16 @@ function admissionOffer(session, ticket, ticketRecord) {
   return offer;
 }
 
-function admissionResult(session, ticket) {
+function admissionResult(session, ticket, characterClass, buildPath) {
   var result = {
     session_id: session.session_id,
     state: session.state,
     admission_kind: ticket.admission_kind,
     character_id: ticket.character_id,
     instance_id: ticket.instance_id,
-    authority_generation: ticket.authority_generation
+    authority_generation: ticket.authority_generation,
+    character_class: characterClass,
+    build_path: buildPath
   };
   if (ticket.admission_kind === "recovery") {
     result.primary_hub = ticket.primary_hub;

@@ -16,6 +16,7 @@ var map_admission_client: NakamaGameClient
 var online_map_client: OnlineMapClient
 var map_admitted := false
 var admitted_character_id := ""
+var selected_active_skill_index := -1
 
 func _ready() -> void:
 	var admission = ContentPackageLoader.admit_from_file(CONTENT_PACKAGE_PATH, RUNTIME_SIMULATION_COMPATIBILITY)
@@ -71,7 +72,7 @@ func _connect_to_map_instance(response: Dictionary) -> void:
 
 func _on_map_admitted(_character_id: String) -> void:
 	map_admitted = true
-	hud.show_status("Character admitted to %s." % active_map.display_name)
+	hud.show_status("Character admitted to %s. Left click: Basic Attack. Keys 1–5 select Active Skills; right click casts the selected skill." % active_map.display_name)
 
 func _process(_delta: float) -> void:
 	if map_admitted and is_instance_valid(online_map_client):
@@ -84,6 +85,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		map_admitted = false
 		map_admission_client.request_map_admission("request_reattachment_or_recovery", _admission_request())
 		hud.show_status("Requesting Reattachment or Recovery Admission.")
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode >= KEY_1 and event.keycode <= KEY_5:
+		selected_active_skill_index = event.keycode - KEY_1
+		if selected_active_skill_index < online_map_client.active_skill_ids.size():
+			hud.show_status("Active Skill selected: %s. Right click to cast." % online_map_client.active_skill_ids[selected_active_skill_index])
+		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.is_pressed():
 		var target_id := online_map_client.monster_at(get_global_mouse_position())
 		if target_id.is_empty():
@@ -91,6 +97,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		online_map_client.request_basic_attack(target_id)
 		hud.show_status("Basic Attack selected; the Map Host continues it until another action is selected.")
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.is_pressed():
+		if selected_active_skill_index < 0 or selected_active_skill_index >= online_map_client.active_skill_ids.size():
+			hud.show_status("Select an Active Skill with keys 1–5 first.")
+			return
+		var target_id := online_map_client.monster_at(get_global_mouse_position())
+		var target_character_id := online_map_client.character_at(get_global_mouse_position())
+		online_map_client.request_active_skill(online_map_client.active_skill_ids[selected_active_skill_index], target_id, get_global_mouse_position(), target_character_id)
+		hud.show_status("Active Skill sent to the Map Host for targeting and resource validation.")
 
 func _admission_request() -> Dictionary:
 	return {

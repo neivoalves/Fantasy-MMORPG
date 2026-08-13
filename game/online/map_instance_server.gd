@@ -94,7 +94,7 @@ func _on_admission_redeemed(peer_id: int, result: Dictionary) -> void:
 	if admitted.get("accepted") != true:
 		_send(peer_id, {"type": "admission_rejected", "reason": admitted.reason})
 		return
-	_send(peer_id, {"type": "admitted", "character_id": result.character_id, "authority_generation": authority_generation, "server_tick": combat.tick})
+	_send(peer_id, {"type": "admitted", "character_id": result.character_id, "authority_generation": authority_generation, "active_skill_ids": admitted.active_skill_ids, "server_tick": combat.tick})
 
 func _on_authority_lost(reason: String) -> void:
 	combat.authority_active = false
@@ -118,25 +118,22 @@ func _configure_combat() -> Dictionary:
 	var package: Dictionary = admission.authoritative.package
 	content_package_id = package.package_id
 	content_package_digest = admission.authoritative.digest
-	var skills := {}
-	for skill in package.definitions.skills:
-		skills[skill.id] = skill
-	var class_definition: Dictionary = package.definitions.classes[0]
-	var basic: Dictionary = skills[class_definition.basic_attack_id]
 	var monster: Dictionary = package.definitions.monsters[0]
 	combat.configure({
 		"authority_generation": authority_generation,
 		"movement_speed": 240.0,
-		"basic_damage": basic.damage,
-		"basic_range": basic.range,
-		"basic_cooldown_ticks": ceili(basic.cooldown_seconds * AuthoritativeCombat.TICK_RATE),
 		"character_maximum_health": 100,
+		"character_maximum_mana": 100,
 		"monster_health": monster.maximum_health,
 		"monster_damage": 10,
 		"monster_attack_range": 48.0,
 		"monster_attack_cooldown_ticks": AuthoritativeCombat.TICK_RATE,
 		"pack_size": 10,
-		"interest_radius": 400.0
+		"interest_radius": 400.0,
+		"barrier_cap_ratio": package.definitions.maps[0].barrier_cap_ratio,
+		"class_definitions": package.definitions.classes,
+		"skill_definitions": package.definitions.skills,
+		"trait_definitions": package.definitions.traits
 	})
 	return {
 		"accepted": true,

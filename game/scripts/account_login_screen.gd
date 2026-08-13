@@ -13,6 +13,7 @@ var email_input: LineEdit
 var password_input: LineEdit
 var character_name_input: LineEdit
 var class_picker: OptionButton
+var build_picker: OptionButton
 var character_picker: OptionButton
 var sign_in_button: Button
 var create_button: Button
@@ -47,7 +48,13 @@ func _ready() -> void:
 	class_picker.size = Vector2(310, 34)
 	for character_class in ["Warrior", "Mage", "Cleric"]:
 		class_picker.add_item(character_class)
+	class_picker.item_selected.connect(_refresh_build_paths)
 	panel.add_child(class_picker)
+	build_picker = OptionButton.new()
+	build_picker.position = Vector2(430, 328)
+	build_picker.size = Vector2(310, 34)
+	panel.add_child(build_picker)
+	_refresh_build_paths(0)
 	character_picker = OptionButton.new()
 	character_picker.position = Vector2(230, 350)
 	character_picker.size = Vector2(510, 34)
@@ -84,7 +91,15 @@ func _sign_in() -> void:
 
 func _create_character() -> void:
 	_set_busy(true)
-	client.request_characters("create_character", {"character_name": character_name_input.text, "character_class": class_picker.get_item_text(class_picker.selected)})
+	client.request_characters("create_character", {"character_name": character_name_input.text, "character_class": class_picker.get_item_text(class_picker.selected), "build_path": build_picker.get_item_metadata(build_picker.selected)})
+
+func _refresh_build_paths(index: int) -> void:
+	build_picker.clear()
+	var class_label := class_picker.get_item_text(index)
+	var paths := {"Warrior": [["Greatsword loadout", "build.warrior.greatsword"], ["Sword-and-shield loadout", "build.warrior.sword_shield"]], "Mage": [["Destruction Mage", "build.mage.destruction"], ["Warding Mage", "build.mage.warding"]], "Cleric": [["Battle Cleric", "build.cleric.battle"], ["Support Cleric", "build.cleric.support"]]}
+	for path in paths[class_label]:
+		build_picker.add_item(path[0])
+		build_picker.set_item_metadata(build_picker.item_count - 1, path[1])
 
 func _select_character() -> void:
 	if character_picker.selected < 0 or character_picker.selected >= character_ids.size():
@@ -138,6 +153,7 @@ func _refresh() -> void:
 	sign_in_button.visible = not signed_in
 	character_name_input.visible = signed_in
 	class_picker.visible = signed_in
+	build_picker.visible = signed_in
 	character_picker.visible = signed_in
 	create_button.visible = signed_in
 	select_button.visible = signed_in and character_ids.size() > 0
