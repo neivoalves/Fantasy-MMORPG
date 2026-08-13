@@ -102,6 +102,8 @@ characters=$(character_rpc "${session_token}" '{"action":"list_characters"}')
 printf '%s' "${characters}" | jq --exit-status '.accepted == true and (.characters | length) == 1' >/dev/null
 
 compatibility="{\"protocol\":\"gameplay.protocol.v1\",\"interface\":\"combat.interface.v1\",\"schema\":\"content.schema.v1\",\"simulation\":\"phase_0.combat.v1\",\"server_content\":\"server_content.v1\",\"display\":\"phase_0.display.${run_id}\"}"
+content_package_id="package.phase_0.combat.v1"
+content_package_digest="645526a080578485df3ccd6426525d24c66d9bfbf9a05afa85b19eccabd51390"
 instance_one="aurevia-${run_id}-one"
 instance_two="aurevia-${run_id}-two"
 curl --fail --silent --show-error \
@@ -109,27 +111,27 @@ curl --fail --silent --show-error \
   --header 'Content-Type: application/json' \
   --data '{"action":"register_instance"}' \
   "${nakama_url}/v2/rpc/map_authority?unwrap" | assert_rejected map_authority_unauthorized
-instance_registration=$(map_authority_rpc "{\"action\":\"register_instance\",\"instance_id\":\"${instance_one}\",\"map_id\":\"aurevia\",\"primary_hub\":\"aurevia.primary_hub\",\"host_endpoint\":\"http://127.0.0.1:7450\",\"authority_generation\":7,\"compatibility\":${compatibility}}")
+instance_registration=$(map_authority_rpc "{\"action\":\"register_instance\",\"instance_id\":\"${instance_one}\",\"map_id\":\"aurevia\",\"primary_hub\":\"aurevia.primary_hub\",\"gameplay_endpoint\":\"127.0.0.1:7460\",\"content_package_id\":\"${content_package_id}\",\"content_package_digest\":\"${content_package_digest}\",\"authority_generation\":7,\"compatibility\":${compatibility}}")
 printf '%s' "${instance_registration}" | assert_accepted
 map_authority_lease=$(printf '%s' "${instance_registration}" | jq -r '.authority_lease')
 test -n "${map_authority_lease}"
-admission=$(map_admission_rpc "${session_token}" "{\"action\":\"request_admission\",\"character_id\":\"$(printf '%s' "${character}" | jq -r '.character_id')\",\"compatibility\":${compatibility}}")
+admission=$(map_admission_rpc "${session_token}" "{\"action\":\"request_admission\",\"character_id\":\"$(printf '%s' "${character}" | jq -r '.character_id')\",\"compatibility\":${compatibility},\"content_package_id\":\"${content_package_id}\",\"content_package_digest\":\"${content_package_digest}\"}")
 printf '%s' "${admission}" | jq --exit-status '.accepted == true and .state == "Connecting" and (.ticket | type == "string") and .authority_generation == 7' >/dev/null
-map_admission_rpc "${session_token}" "{\"action\":\"request_admission\",\"character_id\":\"$(printf '%s' "${character}" | jq -r '.character_id')\",\"compatibility\":${compatibility}}" | assert_rejected gameplay_session_active
+map_admission_rpc "${session_token}" "{\"action\":\"request_admission\",\"character_id\":\"$(printf '%s' "${character}" | jq -r '.character_id')\",\"compatibility\":${compatibility},\"content_package_id\":\"${content_package_id}\",\"content_package_digest\":\"${content_package_digest}\"}" | assert_rejected gameplay_session_active
 character_rpc "${session_token}" "{\"action\":\"select_character\",\"character_id\":\"$(printf '%s' "${character}" | jq -r '.character_id')\"}" | assert_rejected gameplay_session_active
 admission_ticket=$(printf '%s' "${admission}" | jq -r '.ticket')
 redeemed=$(map_authority_rpc "{\"action\":\"redeem_admission\",\"ticket\":\"${admission_ticket}\",\"redemption_operation_id\":\"redeem-${run_id}\",\"instance_id\":\"${instance_one}\",\"authority_generation\":7}")
 printf '%s' "${redeemed}" | jq --exit-status '.accepted == true and .state == "Admitted" and .admission_kind == "ordinary"' >/dev/null
 map_authority_rpc "{\"action\":\"redeem_admission\",\"ticket\":\"${admission_ticket}\",\"redemption_operation_id\":\"redeem-${run_id}\",\"instance_id\":\"${instance_one}\",\"authority_generation\":7}" | jq --exit-status '.accepted == true and .admission_kind == "ordinary"' >/dev/null
 map_authority_rpc "{\"action\":\"redeem_admission\",\"ticket\":\"${admission_ticket}\",\"redemption_operation_id\":\"replay-${run_id}\",\"instance_id\":\"${instance_one}\",\"authority_generation\":7}" | assert_rejected ticket_replayed
-reattachment=$(map_admission_rpc "${session_token}" "{\"action\":\"request_reattachment_or_recovery\",\"character_id\":\"$(printf '%s' "${character}" | jq -r '.character_id')\",\"compatibility\":${compatibility}}")
+reattachment=$(map_admission_rpc "${session_token}" "{\"action\":\"request_reattachment_or_recovery\",\"character_id\":\"$(printf '%s' "${character}" | jq -r '.character_id')\",\"compatibility\":${compatibility},\"content_package_id\":\"${content_package_id}\",\"content_package_digest\":\"${content_package_digest}\"}")
 printf '%s' "${reattachment}" | jq --exit-status '.accepted == true and .state == "Reattaching" and .admission_kind == "reattachment"' >/dev/null
 map_authority_rpc "{\"action\":\"redeem_admission\",\"ticket\":\"$(printf '%s' "${reattachment}" | jq -r '.ticket')\",\"redemption_operation_id\":\"reattach-${run_id}\",\"instance_id\":\"${instance_one}\",\"authority_generation\":7}" | jq --exit-status '.accepted == true and .admission_kind == "reattachment"' >/dev/null
 map_authority_rpc "{\"action\":\"report_authority_state\",\"instance_id\":\"${instance_one}\",\"authority_generation\":7,\"lifecycle\":\"Unavailable\"}" | assert_accepted
-instance_registration=$(map_authority_rpc "{\"action\":\"register_instance\",\"instance_id\":\"${instance_two}\",\"map_id\":\"aurevia\",\"primary_hub\":\"aurevia.primary_hub\",\"host_endpoint\":\"http://127.0.0.1:7450\",\"authority_generation\":3,\"compatibility\":${compatibility}}")
+instance_registration=$(map_authority_rpc "{\"action\":\"register_instance\",\"instance_id\":\"${instance_two}\",\"map_id\":\"aurevia\",\"primary_hub\":\"aurevia.primary_hub\",\"gameplay_endpoint\":\"127.0.0.1:7461\",\"content_package_id\":\"${content_package_id}\",\"content_package_digest\":\"${content_package_digest}\",\"authority_generation\":3,\"compatibility\":${compatibility}}")
 printf '%s' "${instance_registration}" | assert_accepted
 map_authority_lease=$(printf '%s' "${instance_registration}" | jq -r '.authority_lease')
-recovery=$(map_admission_rpc "${session_token}" "{\"action\":\"request_reattachment_or_recovery\",\"character_id\":\"$(printf '%s' "${character}" | jq -r '.character_id')\",\"compatibility\":${compatibility}}")
+recovery=$(map_admission_rpc "${session_token}" "{\"action\":\"request_reattachment_or_recovery\",\"character_id\":\"$(printf '%s' "${character}" | jq -r '.character_id')\",\"compatibility\":${compatibility},\"content_package_id\":\"${content_package_id}\",\"content_package_digest\":\"${content_package_digest}\"}")
 printf '%s' "${recovery}" | jq --exit-status --arg instance "${instance_two}" '.accepted == true and .state == "Recovering" and .admission_kind == "recovery" and .instance_id == $instance and .primary_hub == "aurevia.primary_hub" and .death_loss == false and .transfer_fee == false and .voluntary_instance_change_cooldown == false' >/dev/null
 map_authority_rpc "{\"action\":\"redeem_admission\",\"ticket\":\"$(printf '%s' "${recovery}" | jq -r '.ticket')\",\"redemption_operation_id\":\"recover-${run_id}\",\"instance_id\":\"${instance_two}\",\"authority_generation\":3}" | jq --exit-status '.accepted == true and .state == "Admitted" and .admission_kind == "recovery" and .death_loss == false' >/dev/null
 

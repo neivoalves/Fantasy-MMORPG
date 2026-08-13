@@ -50,15 +50,6 @@ func request_map_admission(action: String, payload: Dictionary = {}) -> void:
 		request.queue_free()
 		map_admission_response_received.emit(action, {"accepted": false, "reason": "nakama_unavailable"})
 
-func redeem_with_map_host(host_endpoint: String, ticket: String) -> void:
-	var request := HTTPRequest.new()
-	add_child(request)
-	request.request_completed.connect(_on_map_admission_request_completed.bind("redeem_admission", request))
-	var error := request.request("%s/redeem" % host_endpoint, PackedStringArray(["Content-Type: application/json"]), HTTPClient.METHOD_POST, JSON.stringify({"ticket": ticket}))
-	if error != OK:
-		request.queue_free()
-		map_admission_response_received.emit("redeem_admission", {"accepted": false, "reason": "map_host_unavailable"})
-
 func _new_request(action: String) -> HTTPRequest:
 	var request := HTTPRequest.new()
 	add_child(request)

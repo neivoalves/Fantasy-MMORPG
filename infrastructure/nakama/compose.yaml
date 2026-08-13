@@ -28,6 +28,8 @@ services:
         --runtime.http_key ${NAKAMA_RUNTIME_HTTP_KEY:?copy .env.example to .env first}
         --runtime.env FANTASY_ONBOARDING_ENCRYPTION_KEY=${FANTASY_ONBOARDING_ENCRYPTION_KEY:?copy .env.example to .env first}
         --runtime.env FANTASY_MAP_AUTHORITY_KEY=${FANTASY_MAP_AUTHORITY_KEY:-fantasy-mmorpg-local-map-authority-key}
+        --runtime.env FANTASY_ACTIVE_CONTENT_PACKAGE_ID=${FANTASY_ACTIVE_CONTENT_PACKAGE_ID:-package.phase_0.combat.v1}
+        --runtime.env FANTASY_ACTIVE_CONTENT_PACKAGE_DIGEST=${FANTASY_ACTIVE_CONTENT_PACKAGE_DIGEST:-645526a080578485df3ccd6426525d24c66d9bfbf9a05afa85b19eccabd51390}
         --session.encryption_key ${NAKAMA_SESSION_ENCRYPTION_KEY:?copy .env.example to .env first}
         --session.refresh_encryption_key ${NAKAMA_SESSION_REFRESH_ENCRYPTION_KEY:?copy .env.example to .env first}
         --socket.server_key ${NAKAMA_SOCKET_SERVER_KEY:?copy .env.example to .env first}

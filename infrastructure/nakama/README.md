@@ -50,18 +50,20 @@ Run the local RPC contract test with:
 ./tests/onboarding_rpc_test.sh
 ```
 
-For an interactive local Map Admission, run the separate trusted Map Host after
+For an interactive local Map Admission, run the trusted Godot Map Host after
 Nakama is healthy:
 
 ```sh
 NAKAMA_RUNTIME_HTTP_KEY=fantasy-mmorpg-local-http-key \
 FANTASY_MAP_AUTHORITY_KEY=fantasy-mmorpg-local-map-authority-key \
-node ../map-host/local_map_authority_host.mjs
+"/Applications/Godot.app/Contents/MacOS/Godot" --headless --path ../../game \
+--script res://online/map_host_main.gd
 ```
 
-It owns the per-instance renewable authority lease and redeems the opaque
-ticket sent by Godot to its registered local endpoint. It is a development
-Map-server process, not a player-client credential source.
+It owns the per-instance renewable authority lease, redeems the opaque Map
+Admission Ticket, runs the fixed 20 Hz Live Character State simulation, and
+serves its separated ENet gameplay endpoint. It is a development Map-server
+process, not a player-client credential source.
 To remove local Nakama data as well as the containers, run:
 
 ```sh

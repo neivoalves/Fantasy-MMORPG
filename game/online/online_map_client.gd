@@ -1,0 +1,153 @@
+class_name OnlineMapClient
+extends Node2D
+
+const TICK_SECONDS := 0.05
+const PREDICTED_SPEED := 240.0
+const INTERPOLATION_DELAY_TICKS := 2
+
+signal admitted(character_id: String)
+signal admission_rejected(reason: String)
+signal input_rejected(reason: String)
+
+var network_peer := ENetMultiplayerPeer.new()
+var ticket := ""
+var content_package_id := ""
+var content_package_digest := ""
+var authority_generation := 0
+var character_id := ""
+var input_sequence := 0
+var movement_input := Vector2.ZERO
+var pending_basic_target_id := ""
+var predicted_position := Vector2(300.0, 390.0)
+var prediction_accumulator := 0.0
+var snapshots := {}
+var remote_snapshot_buffers := {}
+var latest_server_tick := 0
+var admission_sent := false
+
+func connect_to_map(gameplay_endpoint: String, admission_ticket: String, expected_content_package_id := "", expected_content_package_digest := "") -> Error:
+	var parts := gameplay_endpoint.rsplit(":", true, 1)
+	if parts.size() != 2:
+		return ERR_INVALID_PARAMETER
+	ticket = admission_ticket
+	content_package_id = expected_content_package_id
+	content_package_digest = expected_content_package_digest
+	return network_peer.create_client(parts[0], int(parts[1]))
+
+func set_movement_input(direction: Vector2) -> void:
+	movement_input = direction.limit_length(1.0)
+
+func request_basic_attack(monster_id: String) -> void:
+	pending_basic_target_id = monster_id
+
+func monster_at(point: Vector2) -> String:
+	for entity_id in snapshots:
+		var entity: Dictionary = snapshots[entity_id]
+		if entity.has("monster_id") and _vector(entity.position).distance_to(point) <= 24.0:
+			return entity.monster_id
+	return ""
+
+func _process(delta: float) -> void:
+	if network_peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		return
+	network_peer.poll()
+	if network_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		if not admission_sent:
+			_send({"type": "admit", "ticket": ticket, "content_package_id": content_package_id, "content_package_digest": content_package_digest})
+			admission_sent = true
+		while network_peer.get_available_packet_count() > 0:
+			var message = JSON.parse_string(network_peer.get_packet().get_string_from_utf8())
+			if message is Dictionary:
+				_handle_server_message(message)
+	if character_id.is_empty():
+		return
+	_interpolate_remote_entities()
+	prediction_accumulator += delta
+	while prediction_accumulator >= TICK_SECONDS:
+		prediction_accumulator -= TICK_SECONDS
+		predicted_position += movement_input * PREDICTED_SPEED * TICK_SECONDS
+		_send_input()
+	queue_redraw()
+
+func _handle_server_message(message: Dictionary) -> void:
+	match message.get("type"):
+		"admitted":
+			character_id = message.character_id
+			authority_generation = message.authority_generation
+			admitted.emit(character_id)
+		"admission_rejected":
+			admission_rejected.emit(message.reason)
+		"input_rejected":
+			input_rejected.emit(message.reason)
+		"snapshot":
+			_receive_snapshot(message.snapshot)
+
+func _send_input() -> void:
+	input_sequence += 1
+	var input := {
+		"type": "input",
+		"sequence": input_sequence,
+		"move": [movement_input.x, movement_input.y],
+		"authority_generation": authority_generation
+	}
+	if not pending_basic_target_id.is_empty():
+		input.basic_attack_target_id = pending_basic_target_id
+		pending_basic_target_id = ""
+	_send(input, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED)
+
+func _receive_snapshot(snapshot: Dictionary) -> void:
+	latest_server_tick = max(latest_server_tick, int(snapshot.tick))
+	for character in snapshot.characters:
+		var id: String = character.character_id
+		if id == character_id:
+			predicted_position = predicted_position.lerp(_vector(character.position), 0.2)
+		else:
+			_buffer_remote_entity(id, character, latest_server_tick)
+	for monster in snapshot.monsters:
+		_buffer_remote_entity(monster.monster_id, monster, latest_server_tick)
+
+func _buffer_remote_entity(entity_id: String, entity: Dictionary, server_tick: int) -> void:
+	var buffered: Array = remote_snapshot_buffers.get(entity_id, [])
+	var sample := entity.duplicate(true)
+	sample.server_tick = server_tick
+	buffered.append(sample)
+	while buffered.size() > 4:
+		buffered.pop_front()
+	remote_snapshot_buffers[entity_id] = buffered
+
+func _interpolate_remote_entities() -> void:
+	var target_tick := latest_server_tick - INTERPOLATION_DELAY_TICKS
+	for entity_id in remote_snapshot_buffers:
+		var buffered: Array = remote_snapshot_buffers[entity_id]
+		if buffered.is_empty():
+			continue
+		var before: Dictionary = buffered[0]
+		var after: Dictionary = buffered[buffered.size() - 1]
+		for sample in buffered:
+			if sample.server_tick <= target_tick:
+				before = sample
+			if sample.server_tick >= target_tick:
+				after = sample
+				break
+		var rendered := before.duplicate(true)
+		if after.server_tick > before.server_tick:
+			var weight := float(target_tick - before.server_tick) / float(after.server_tick - before.server_tick)
+			rendered.position = _vector(before.position).lerp(_vector(after.position), clampf(weight, 0.0, 1.0))
+			rendered.position = [rendered.position.x, rendered.position.y]
+		snapshots[entity_id] = rendered
+
+func _send(message: Dictionary, transfer_mode := MultiplayerPeer.TRANSFER_MODE_RELIABLE) -> void:
+	network_peer.set_transfer_mode(transfer_mode)
+	network_peer.put_packet(JSON.stringify(message).to_utf8_buffer())
+
+func _draw() -> void:
+	if not character_id.is_empty():
+		draw_circle(predicted_position, 18.0, Color("7ccf91"))
+	for entity_id in snapshots:
+		var entity: Dictionary = snapshots[entity_id]
+		var entity_position := _vector(entity.position)
+		var color := Color("8e544b") if entity.has("monster_id") else Color("6c9fd1")
+		draw_circle(entity_position, 15.0 if entity.has("monster_id") else 18.0, color)
+
+func _vector(value: Array) -> Vector2:
+	return Vector2(float(value[0]), float(value[1]))

@@ -13,7 +13,7 @@ func _ready() -> void:
 	help_label.position = Vector2(28, 52)
 	help_label.add_theme_font_size_override("font_size", 16)
 	help_label.modulate = Color("c7d8ca")
-	help_label.text = "Isometric WASD movement  •  Left-click: Basic Attack  •  Hold right-click: selected Active Skill  •  1/2 select  •  Esc cancel"
+	help_label.text = "Isometric WASD movement  •  Left-click: Basic Attack  •  R: Reattachment or Recovery"
 	add_child(help_label)
 
 func show_status(text: String) -> void:

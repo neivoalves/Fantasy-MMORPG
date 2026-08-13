@@ -30,7 +30,7 @@ function mapAdmissionsRpc(ctx, logger, nk, payload) {
   if (!ownsCharacter(ctx, nk, request.character_id)) {
     return rejected("character_unavailable");
   }
-  if (!validCompatibility(request.compatibility)) {
+  if (!validCompatibility(request.compatibility) || !matchesActiveContentPackage(ctx, request)) {
     return rejected("compatibility_invalid");
   }
   switch (request.action) {
@@ -53,7 +53,7 @@ function mapAuthorityRpc(ctx, logger, nk, payload) {
   }
   switch (request.action) {
     case "register_instance":
-      return registerMapInstance(nk, request);
+      return registerMapInstance(ctx, nk, request);
     case "redeem_admission":
       return redeemMapAdmission(nk, request);
     case "report_authority_state":
@@ -323,7 +323,7 @@ function requestMapAdmission(ctx, nk, request) {
   if ((existingCharacterSession.length === 1 && existingCharacterSession[0].value.state !== "Expired") || (existingAccountSession.length === 1 && !expiredSessionForAccount(nk, existingAccountSession[0].value.character_id, ctx.userId))) {
     return rejected("gameplay_session_active");
   }
-  var instanceRecord = compatibleAvailableInstanceRecord(nk, request.compatibility, "");
+  var instanceRecord = compatibleAvailableInstanceRecord(ctx, nk, request.compatibility, "");
   if (instanceRecord === null) {
     return rejected("map_unavailable");
   }
@@ -366,7 +366,7 @@ function requestReattachmentOrRecovery(ctx, nk, request) {
     recoveryMapId = source.committed_destination.map_id;
     recoveryPrimaryHub = source.committed_destination.primary_hub;
   }
-  var instanceRecord = healthy ? sourceRecord : compatibleAvailableInstanceRecord(nk, request.compatibility, liveAdmission === undefined ? "" : liveAdmission.instance_id, recoveryMapId, recoveryPrimaryHub);
+  var instanceRecord = healthy ? sourceRecord : compatibleAvailableInstanceRecord(ctx, nk, request.compatibility, liveAdmission === undefined ? "" : liveAdmission.instance_id, recoveryMapId, recoveryPrimaryHub);
   if (instanceRecord === null) {
     return rejected(healthy ? "reattachment_unavailable" : "recovery_unavailable");
   }
@@ -398,8 +398,8 @@ function requestReattachmentOrRecovery(ctx, nk, request) {
   return accepted(admissionOffer(session, issued.ticket, issued.ticket_record));
 }
 
-function registerMapInstance(nk, request) {
-  if (typeof request.instance_id !== "string" || typeof request.map_id !== "string" || typeof request.primary_hub !== "string" || typeof request.host_endpoint !== "string" || typeof request.authority_generation !== "number" || request.authority_generation < 1 || !validCompatibility(request.compatibility)) {
+function registerMapInstance(ctx, nk, request) {
+  if (typeof request.instance_id !== "string" || typeof request.map_id !== "string" || typeof request.primary_hub !== "string" || typeof request.gameplay_endpoint !== "string" || typeof request.content_package_id !== "string" || typeof request.content_package_digest !== "string" || !/^[a-f0-9]{64}$/.test(request.content_package_digest) || typeof request.authority_generation !== "number" || request.authority_generation < 1 || !validCompatibility(request.compatibility) || !matchesActiveContentPackage(ctx, request)) {
     return rejected("instance_invalid");
   }
   var instanceRecords = nk.storageRead([serverKey("map_instances", request.instance_id)]);
@@ -411,7 +411,9 @@ function registerMapInstance(nk, request) {
     instance_id: request.instance_id,
     map_id: request.map_id,
     primary_hub: request.primary_hub,
-    host_endpoint: request.host_endpoint,
+    gameplay_endpoint: request.gameplay_endpoint,
+    content_package_id: request.content_package_id,
+    content_package_digest: request.content_package_digest,
     authority_generation: request.authority_generation,
     compatibility: request.compatibility,
     lifecycle: "Available",
@@ -542,7 +544,9 @@ function issueMapAdmissionTicket(nk, session, instance, compatibility, admission
     expires_at: Date.now() + MAP_ADMISSION_TICKET_TTL_MILLIS,
     admission_kind: admissionKind,
     primary_hub: instance.primary_hub,
-    host_endpoint: instance.host_endpoint,
+    gameplay_endpoint: instance.gameplay_endpoint,
+    content_package_id: instance.content_package_id,
+    content_package_digest: instance.content_package_digest,
     consumed_by: null
   };
   var ticketDigest = nk.sha256Hash(ticket);
@@ -607,7 +611,9 @@ function admissionOffer(session, ticket, ticketRecord) {
     authority_generation: ticketRecord.authority_generation,
     reservation_id: ticketRecord.reservation_id
   };
-  offer.host_endpoint = ticketRecord.host_endpoint;
+  offer.gameplay_endpoint = ticketRecord.gameplay_endpoint;
+  offer.content_package_id = ticketRecord.content_package_id;
+  offer.content_package_digest = ticketRecord.content_package_digest;
   if (ticketRecord.admission_kind === "recovery") {
     offer.primary_hub = ticketRecord.primary_hub;
     offer.death_loss = false;
@@ -646,7 +652,7 @@ function mapAdmissionFromTicket(ticket) {
   };
 }
 
-function compatibleAvailableInstanceRecord(nk, compatibility, excludedInstanceId, requiredMapId, requiredPrimaryHub) {
+function compatibleAvailableInstanceRecord(ctx, nk, compatibility, excludedInstanceId, requiredMapId, requiredPrimaryHub) {
   var directory = nk.storageRead([serverKey("map_instance_directory", "active")]);
   if (directory.length !== 1) {
     return null;
@@ -658,7 +664,7 @@ function compatibleAvailableInstanceRecord(nk, compatibility, excludedInstanceId
     }
     var instanceRecord = readMapInstanceRecord(nk, instanceId);
     var instance = instanceRecord === null ? null : instanceRecord.value;
-    if (instance !== null && instance.lifecycle === "Available" && instance.authority_lease_expires_at >= Date.now() && (requiredMapId === undefined || requiredMapId === "" || instance.map_id === requiredMapId) && (requiredPrimaryHub === undefined || requiredPrimaryHub === "" || instance.primary_hub === requiredPrimaryHub) && instance.live_admission_count + instance.reservation_count < instance.hard_capacity && sameCompatibility(instance.compatibility, compatibility)) {
+    if (instance !== null && instance.lifecycle === "Available" && instance.authority_lease_expires_at >= Date.now() && instance.content_package_id === ctx.env.FANTASY_ACTIVE_CONTENT_PACKAGE_ID && instance.content_package_digest === ctx.env.FANTASY_ACTIVE_CONTENT_PACKAGE_DIGEST && (requiredMapId === undefined || requiredMapId === "" || instance.map_id === requiredMapId) && (requiredPrimaryHub === undefined || requiredPrimaryHub === "" || instance.primary_hub === requiredPrimaryHub) && instance.live_admission_count + instance.reservation_count < instance.hard_capacity && sameCompatibility(instance.compatibility, compatibility)) {
       return instanceRecord;
     }
   }
@@ -710,6 +716,10 @@ function sameCompatibility(left, right) {
     }
   }
   return true;
+}
+
+function matchesActiveContentPackage(ctx, request) {
+  return typeof ctx.env.FANTASY_ACTIVE_CONTENT_PACKAGE_ID === "string" && ctx.env.FANTASY_ACTIVE_CONTENT_PACKAGE_ID.length > 0 && typeof ctx.env.FANTASY_ACTIVE_CONTENT_PACKAGE_DIGEST === "string" && /^[a-f0-9]{64}$/.test(ctx.env.FANTASY_ACTIVE_CONTENT_PACKAGE_DIGEST) && request.content_package_id === ctx.env.FANTASY_ACTIVE_CONTENT_PACKAGE_ID && request.content_package_digest === ctx.env.FANTASY_ACTIVE_CONTENT_PACKAGE_DIGEST;
 }
 
 function parsedRequest(payload) {
