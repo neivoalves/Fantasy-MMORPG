@@ -98,8 +98,8 @@ static func _validate(document: Dictionary, runtime_simulation: String) -> Strin
 			identities[definition.id] = true
 			group_identities[definition.id] = true
 	for class_definition in document.classes:
-		if not _has_fields(class_definition, ["basic_attack_id", "active_skill_ids", "passive_trait_id", "base_energy", "base_agility", "build_paths"]):
-			return "Every class requires Basic Attack, five Active Skills, a Passive Trait, Energy, and Agility."
+		if not _has_fields(class_definition, ["basic_attack_id", "active_skill_ids", "shop_active_skill_id", "dropped_active_skill_ids", "passive_trait_id", "base_energy", "base_agility", "build_paths"]):
+			return "Every class requires Basic Attack, five Active Skills, Skill access, a Passive Trait, Energy, and Agility."
 		if not identities_by_group["skills"].has(class_definition.basic_attack_id):
 			return "Class references a missing Basic Attack: %s." % class_definition.basic_attack_id
 		var basic_attack_definition: Dictionary = _definition_by_id(document.skills, class_definition.basic_attack_id)
@@ -113,6 +113,12 @@ static func _validate(document: Dictionary, runtime_simulation: String) -> Strin
 			var active_skill_definition: Dictionary = _definition_by_id(document.skills, skill_id)
 			if active_skill_definition.kind != "Active Skill":
 				return "Class Active Skill reference must name an Active Skill."
+		var dropped_references_valid := true
+		for dropped_skill_id in class_definition.dropped_active_skill_ids:
+			if not class_definition.active_skill_ids.has(dropped_skill_id):
+				dropped_references_valid = false
+		if not class_definition.active_skill_ids.has(class_definition.shop_active_skill_id) or not dropped_references_valid or class_definition.dropped_active_skill_ids.size() != 4 or class_definition.dropped_active_skill_ids.has(class_definition.shop_active_skill_id):
+			return "Every class must identify one shop Active Skill and four dropped Active Skills."
 		if not identities_by_group["traits"].has(class_definition.passive_trait_id):
 			return "Class references a missing Passive Trait: %s." % class_definition.passive_trait_id
 		if not _is_positive_number(class_definition.base_energy) or not _is_positive_number(class_definition.base_agility):

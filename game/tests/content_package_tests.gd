@@ -24,6 +24,8 @@ func _test_accepts_a_complete_compatible_package() -> void:
 	_expect(result.accepted, "a complete compatible package is admitted")
 	_expect(result.authoritative.digest.length() == 64, "an admitted package has a SHA-256 digest")
 	_expect(result.display.definitions.classes[0].id == "class.warrior", "display projection preserves stable IDs")
+	_expect(result.authoritative.package.definitions.classes[0].shop_active_skill_id == "skill.iron_rush", "the package identifies the shop-learned Active Skill")
+	_expect(result.authoritative.package.definitions.classes[0].dropped_active_skill_ids.size() == 4, "the package identifies four dropped Active Skills")
 
 func _test_digest_is_deterministic() -> void:
 	var first = ContentPackage.admit_document(_valid_document(), "phase_0.combat.v1")

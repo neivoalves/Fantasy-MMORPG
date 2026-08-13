@@ -40,6 +40,17 @@ func renew_authority_lease() -> void:
 	if result.get("accepted") != true:
 		authority_lost.emit(result.get("reason", "authority_stale"))
 
+func record_skill_book(character_id: String, skill_id: String, book_id: String, operation_id: String) -> void:
+	await _authority_rpc({
+		"action": "record_skill_book",
+		"character_id": character_id,
+		"skill_id": skill_id,
+		"skill_book_id": book_id,
+		"operation_id": operation_id,
+		"instance_id": instance_id,
+		"authority_generation": authority_generation
+	})
+
 func _authority_rpc(command: Dictionary) -> Dictionary:
 	if runtime_http_key.is_empty() or map_authority_key.is_empty():
 		return {"accepted": false, "reason": "map_authority_unconfigured"}

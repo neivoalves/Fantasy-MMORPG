@@ -20,6 +20,7 @@ var instance_id := ""
 var authority_generation := 0
 var content_package_id := ""
 var content_package_digest := ""
+var processed_combat_event_count := 0
 
 func start(instance: Dictionary, gateway: NakamaMapAuthorityGateway) -> void:
 	authority_gateway = gateway
@@ -70,6 +71,13 @@ func _process(delta: float) -> void:
 	while tick_accumulator >= AuthoritativeCombat.TICK_SECONDS:
 		tick_accumulator -= AuthoritativeCombat.TICK_SECONDS
 		combat.step()
+		for event in combat.events.slice(processed_combat_event_count):
+			if event.type == "monster_defeated":
+				var reward := combat.skill_book_reward(event.character_id, event.monster_id)
+				if not reward.is_empty():
+					var operation_id := "skill-book-drop:%s:%s:%s" % [instance_id, event.character_id, event.monster_id]
+					authority_gateway.record_skill_book(event.character_id, reward.skill_id, reward.skill_book_id, operation_id)
+		processed_combat_event_count = combat.events.size()
 		if combat.tick % SNAPSHOT_INTERVAL_TICKS == 0:
 			_broadcast_interest_snapshots()
 		if combat.tick > 0 and combat.tick % LEASE_RENEWAL_TICKS == 0:
@@ -149,7 +157,25 @@ func _class_catalog(package: Dictionary) -> Array:
 	var catalog: Array = []
 	for class_definition in package.definitions.classes:
 		var build_path_ids: Array = []
+		var build_paths: Array = []
 		for build_path in class_definition.build_paths:
 			build_path_ids.append(build_path.id)
-		catalog.append({"class_id": class_definition.id, "display_name": class_definition.display_name, "build_path_ids": build_path_ids})
+			build_paths.append({"id": build_path.id, "allocated_energy": build_path.allocated_energy})
+		var skill_energy_requirements := {}
+		for skill_id in class_definition.active_skill_ids:
+			for skill_definition in package.definitions.skills:
+				if skill_definition.id == skill_id:
+					skill_energy_requirements[skill_id] = skill_definition.energy_required
+					break
+		catalog.append({
+			"class_id": class_definition.id,
+			"display_name": class_definition.display_name,
+			"build_path_ids": build_path_ids,
+			"build_paths": build_paths,
+			"base_energy": class_definition.base_energy,
+			"active_skill_ids": class_definition.active_skill_ids,
+			"shop_active_skill_id": class_definition.shop_active_skill_id,
+			"dropped_active_skill_ids": class_definition.dropped_active_skill_ids,
+			"skill_energy_requirements": skill_energy_requirements
+		})
 	return catalog

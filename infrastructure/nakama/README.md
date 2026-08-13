@@ -27,7 +27,11 @@ database persists in the `fantasy-mmorpg-nakama_nakama-postgres` Docker volume.
 Portal. It is the sole writer for Age Eligibility evidence, Account Territory
 evidence, Game Accounts, Character Names, and characters. `characters` is the
 separate authenticated player RPC for listing, creating, and selecting a
-character. Godot never has the runtime key and cannot create a Game Account.
+character. It also persists the shop-learned Active Skill, Skill Book inventory,
+Skill Access Progress, and learned/available skill projection. `learn_skill`
+consumes a server-issued Skill Book and enforces Qualifying Energy; Map Hosts
+record loot with `map_authority`'s `record_skill_book` action. Godot never has
+the runtime key and cannot create a Game Account or grant skills.
 
 `map_admissions` is the authenticated player interface that issues opaque Map
 Admission or Reattachment Tickets. `map_authority` is the separate Map-server
@@ -36,6 +40,15 @@ failed authority. It requires both the runtime HTTP key and
 `FANTASY_MAP_AUTHORITY_KEY`; the Account Portal and Godot client must not hold
 the latter. The local stack's value is development-only and is supplied by
 `.env.example`.
+
+Content releases use two maintenance RPCs on `map_authority`:
+`begin_content_cutover` drains every instance for the current package and records
+the target package, compatibility manifest, and class/skill catalog;
+`complete_content_cutover` requires zero old-package reservations or live
+admissions, migrates every indexed character through the target catalog, closes
+old instances, activates the new immutable package identity, and writes
+`content_cutover_evidence`. No Map Admission is issued while the activation
+record is in `Maintenance`.
 
 The Cloudflare Account Portal supplies the trusted coarse territory result and
 uses Resend to send the verification link. See
