@@ -1,0 +1,9 @@
+{
+  "name": "fantasy-mmorpg-account-portal",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/worker.test.js",
+    "test:local": "node test/local_portal_contract_test.mjs"
+  }
+}

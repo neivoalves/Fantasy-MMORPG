@@ -1,4 +1,5 @@
 var ADULT_AGE = 18;
+var VERIFICATION_TTL_MILLIS = 20 * 60 * 1000;
 var PLAYABLE_CLASSES = ["Warrior", "Mage", "Cleric"];
 var RESERVED_CHARACTER_NAMES = ["admin", "gm", "moderator", "support"];
 var PROHIBITED_CHARACTER_NAME_TERMS = ["hateword"];
@@ -11,32 +12,48 @@ var TerritoryAllowlist = {
 
 function InitModule(ctx, logger, nk, initializer) {
   initializer.registerBeforeAuthenticateEmail(beforeAuthenticateEmail);
-  initializer.registerRpc("onboarding", onboardingRpc);
-  logger.info("Registered Nakama-owned onboarding RPC.");
+  initializer.registerRpc("portal_onboarding", portalOnboardingRpc);
+  initializer.registerRpc("characters", characterRpc);
+  logger.info("Registered Nakama Account Portal and character RPCs.");
 }
 
 function beforeAuthenticateEmail(ctx, logger, nk, request) {
   if (request.create) {
-    throw new Error("Game Accounts must be created through verified onboarding.");
+    throw new Error("Game Accounts must be created through verified Account Portal onboarding.");
   }
   return request;
 }
 
-function onboardingRpc(ctx, logger, nk, payload) {
-  var request;
-  try {
-    request = JSON.parse(payload);
-  } catch (error) {
+function portalOnboardingRpc(ctx, logger, nk, payload) {
+  var request = parsedRequest(payload);
+  if (request === null) {
     return rejected("request_invalid");
   }
-
   switch (request.action) {
-    case "evaluate_eligibility":
-      return evaluateEligibility(ctx, nk, request);
+    case "evaluate_age_eligibility":
+      return evaluateAgeEligibility(nk, request);
     case "begin_registration":
-      return beginRegistration(ctx, logger, nk, request);
+      return beginRegistration(ctx, nk, request);
+    case "cancel_registration":
+      return cancelRegistration(nk, request);
     case "verify_email":
       return verifyEmail(ctx, nk, request);
+    default:
+      return rejected("action_unavailable");
+  }
+}
+
+function characterRpc(ctx, logger, nk, payload) {
+  var request = parsedRequest(payload);
+  if (request === null) {
+    return rejected("request_invalid");
+  }
+  if (typeof ctx.userId !== "string" || ctx.userId === "" || !hasVerifiedEligibility(ctx, nk)) {
+    return rejected("email_unverified");
+  }
+  switch (request.action) {
+    case "list_characters":
+      return listCharacters(ctx, nk);
     case "create_character":
       return createCharacter(ctx, nk, request);
     case "select_character":
@@ -46,47 +63,18 @@ function onboardingRpc(ctx, logger, nk, payload) {
   }
 }
 
-function evaluateEligibility(ctx, nk, request) {
-  var birthDate = parseIsoDate(request.birth_date);
-  if (birthDate === null) {
-    return rejected("birth_date_invalid");
-  }
-
-  var assessedOn = currentIsoDate();
-  if (ageOn(birthDate, parseIsoDate(assessedOn)) < ADULT_AGE) {
+function beginRegistration(ctx, nk, request) {
+  var ageEvidence = validAgeEvidence(nk, request.age_eligibility_evidence);
+  if (ageEvidence === null) {
     return rejected("age_ineligible");
   }
-
   var declaredTerritory = normalizeTerritory(request.declared_territory);
-  var coarseTerritory = normalizeTerritory(ctx.env.FANTASY_COARSE_TERRITORY);
+  var coarseTerritory = normalizeTerritory(request.trusted_coarse_territory);
   if (!TerritoryAllowlist.includes(declaredTerritory)) {
     return rejected("territory_unavailable");
   }
   if (coarseTerritory !== declaredTerritory) {
     return rejected("territory_inconsistent");
-  }
-
-  var ageEvidence = {
-    receipt_id: "age." + nk.uuidv4(),
-    eligible: true,
-    assessed_on: assessedOn
-  };
-  var territoryEvidence = { receipt_id: "territory." + nk.uuidv4() };
-  nk.storageWrite([
-    serverWrite("onboarding_receipts", ageEvidence.receipt_id, { kind: "age", eligible: true, assessed_on: assessedOn }),
-    serverWrite("onboarding_receipts", territoryEvidence.receipt_id, { kind: "territory", country: declaredTerritory })
-  ]);
-  return accepted({ age_eligibility_evidence: ageEvidence, account_territory_evidence: territoryEvidence });
-}
-
-function beginRegistration(ctx, logger, nk, request) {
-  var ageReceipt = receipt(nk, request.age_eligibility_evidence, "age");
-  var territoryReceipt = receipt(nk, request.account_territory_evidence, "territory");
-  if (ageReceipt === null || ageReceipt.eligible !== true) {
-    return rejected("age_ineligible");
-  }
-  if (territoryReceipt === null || !TerritoryAllowlist.includes(territoryReceipt.country)) {
-    return rejected("territory_unavailable");
   }
 
   var email = normalizedEmail(request.email);
@@ -100,9 +88,6 @@ function beginRegistration(ctx, logger, nk, request) {
   if (typeof encryptionKey !== "string" || encryptionKey.length !== 32) {
     return rejected("onboarding_unavailable");
   }
-  if (ctx.env.FANTASY_LOCAL_EMAIL_DELIVERY !== "enabled") {
-    return rejected("email_delivery_unavailable");
-  }
 
   var registrationId = nk.uuidv4();
   var verificationToken = nk.uuidv4();
@@ -110,61 +95,131 @@ function beginRegistration(ctx, logger, nk, request) {
     nk.storageWrite([
       serverWrite("onboarding_registrations", registrationId, {
         email: email,
-        password_cipher: nk.aes256Encrypt(request.password, encryptionKey),
+        password_cipher: nk.aes256Encrypt(nk.base64Encode(request.password), encryptionKey),
         verification_token_digest: nk.sha256Hash(verificationToken),
-        age_receipt_id: request.age_eligibility_evidence.receipt_id,
-        territory_receipt_id: request.account_territory_evidence.receipt_id
+        verification_expires_at: Date.now() + VERIFICATION_TTL_MILLIS,
+        age_eligibility: ageEvidence,
+        account_territory: declaredTerritory
       }),
-      serverWrite("onboarding_registration_emails", email, { registration_id: registrationId }, "*")
+      serverWrite("onboarding_registration_emails", email, { registration_id: registrationId }, "*"),
+      serverWrite("onboarding_consumed_age_receipts", request.age_eligibility_evidence.receipt_id, { consumed_at: Date.now() }, "*")
     ]);
+    nk.storageDelete([serverKey("onboarding_age_receipts", request.age_eligibility_evidence.receipt_id)]);
   } catch (error) {
     return rejected("email_unavailable");
   }
+  return accepted({ registration_id: registrationId, verification_token: verificationToken });
+}
 
+function evaluateAgeEligibility(nk, request) {
+  var birthDate = parseIsoDate(request.birth_date);
+  if (birthDate === null || ageOn(birthDate, parseIsoDate(currentIsoDate())) < ADULT_AGE) {
+    return rejected("age_ineligible");
+  }
+  var evidence = {
+    receipt_id: "age." + nk.uuidv4(),
+    eligible: true,
+    assessed_on: currentIsoDate()
+  };
+  nk.storageWrite([serverWrite("onboarding_age_receipts", evidence.receipt_id, {
+    eligible: true,
+    assessed_on: evidence.assessed_on,
+    expires_at: Date.now() + VERIFICATION_TTL_MILLIS
+  })]);
+  return accepted({ age_eligibility_evidence: evidence });
+}
+
+function cancelRegistration(nk, request) {
+  var registrations = nk.storageRead([serverKey("onboarding_registrations", request.registration_id)]);
+  if (registrations.length !== 1) {
+    return accepted({});
+  }
   nk.storageDelete([
-    serverKey("onboarding_receipts", request.age_eligibility_evidence.receipt_id),
-    serverKey("onboarding_receipts", request.account_territory_evidence.receipt_id)
+    serverKey("onboarding_registrations", request.registration_id),
+    serverKey("onboarding_registration_emails", registrations[0].value.email)
   ]);
-  logger.info("local-email-verification registration_id=" + registrationId + " token=" + verificationToken);
-  return accepted({ registration_id: registrationId });
+  return accepted({});
 }
 
 function verifyEmail(ctx, nk, request) {
+  var operation = nk.storageRead([serverKey("onboarding_verification_receipts", request.registration_id)]);
+  if (operation.length === 1) {
+    if (typeof request.verification_token !== "string" || operation[0].value.verification_token_digest !== nk.sha256Hash(request.verification_token)) {
+      return rejected("verification_invalid");
+    }
+    return accepted({ account_id: operation[0].value.account_id });
+  }
   var registrations = nk.storageRead([serverKey("onboarding_registrations", request.registration_id)]);
   if (registrations.length !== 1 || typeof request.verification_token !== "string") {
     return rejected("verification_invalid");
   }
   var registration = registrations[0].value;
-  if (registration.verification_token_digest !== nk.sha256Hash(request.verification_token)) {
+  if (registration.verification_expires_at < Date.now() || registration.verification_token_digest !== nk.sha256Hash(request.verification_token)) {
     return rejected("verification_invalid");
   }
-
   var encryptionKey = ctx.env.FANTASY_ONBOARDING_ENCRYPTION_KEY;
   if (typeof encryptionKey !== "string" || encryptionKey.length !== 32) {
     return rejected("onboarding_unavailable");
   }
   var gameAccount;
   try {
-    gameAccount = nk.authenticateEmail(registration.email, nk.aes256Decrypt(registration.password_cipher, encryptionKey), "", true);
+    gameAccount = nk.authenticateEmail(registration.email, decryptedPassword(nk, registration.password_cipher, encryptionKey), "", true);
   } catch (error) {
     return rejected("email_unavailable");
   }
-  if (!gameAccount.created) {
-    return rejected("email_unavailable");
+  try {
+    nk.storageWrite([
+      userWrite("account_eligibility", "verified", gameAccount.userId, {
+        eligible: true,
+        assessed_on: registration.age_eligibility.assessed_on,
+        account_territory: registration.account_territory
+      }),
+      serverWrite("onboarding_verification_receipts", request.registration_id, {
+        account_id: gameAccount.userId,
+        verification_token_digest: registration.verification_token_digest,
+        completed_at: Date.now()
+      }, "*")
+    ]);
+  } catch (error) {
+    var completed = nk.storageRead([serverKey("onboarding_verification_receipts", request.registration_id)]);
+    if (completed.length !== 1) {
+      return rejected("onboarding_unavailable");
+    }
+    return accepted({ account_id: completed[0].value.account_id });
   }
-
   nk.storageDelete([
     serverKey("onboarding_registrations", request.registration_id),
     serverKey("onboarding_registration_emails", registration.email)
   ]);
-  var session = nk.authenticateTokenGenerate(gameAccount.userId);
-  return accepted({ account_id: gameAccount.userId, session_token: session.token });
+  return accepted({ account_id: gameAccount.userId });
+}
+
+function hasVerifiedEligibility(ctx, nk) {
+  var eligibility = nk.storageRead([{ collection: "account_eligibility", key: "verified", userId: ctx.userId }]);
+  return eligibility.length === 1 && eligibility[0].value.eligible === true && TerritoryAllowlist.includes(eligibility[0].value.account_territory);
+}
+
+function validAgeEvidence(nk, value) {
+  if (value === null || typeof value !== "object" || typeof value.receipt_id !== "string" || value.eligible !== true || typeof value.assessed_on !== "string") {
+    return null;
+  }
+  var receipts = nk.storageRead([serverKey("onboarding_age_receipts", value.receipt_id)]);
+  if (receipts.length !== 1 || receipts[0].value.eligible !== true || receipts[0].value.assessed_on !== value.assessed_on || receipts[0].value.expires_at < Date.now()) {
+    return null;
+  }
+  return { eligible: true, assessed_on: receipts[0].value.assessed_on };
+}
+
+function listCharacters(ctx, nk) {
+  var characterList = nk.storageList(ctx.userId, "characters", 100, "", ctx.userId);
+  var characters = [];
+  for (var index = 0; index < characterList.objects.length; index += 1) {
+    characters.push(characterList.objects[index].value);
+  }
+  return accepted({ characters: characters });
 }
 
 function createCharacter(ctx, nk, request) {
-  if (typeof ctx.userId !== "string" || ctx.userId === "") {
-    return rejected("email_unverified");
-  }
   if (PLAYABLE_CLASSES.indexOf(request.character_class) === -1) {
     return rejected("class_unavailable");
   }
@@ -180,7 +235,6 @@ function createCharacter(ctx, nk, request) {
       return rejected("character_name_prohibited");
     }
   }
-
   var characterId = nk.uuidv4();
   var character = {
     character_id: characterId,
@@ -200,9 +254,6 @@ function createCharacter(ctx, nk, request) {
 }
 
 function selectCharacter(ctx, nk, request) {
-  if (typeof ctx.userId !== "string" || ctx.userId === "") {
-    return rejected("email_unverified");
-  }
   var characters = nk.storageRead([{ collection: "characters", key: request.character_id, userId: ctx.userId }]);
   if (characters.length !== 1) {
     return rejected("character_unavailable");
@@ -210,15 +261,12 @@ function selectCharacter(ctx, nk, request) {
   return accepted({ character: characters[0].value });
 }
 
-function receipt(nk, evidence, kind) {
-  if (evidence === null || typeof evidence !== "object" || typeof evidence.receipt_id !== "string") {
+function parsedRequest(payload) {
+  try {
+    return JSON.parse(payload);
+  } catch (error) {
     return null;
   }
-  var receipts = nk.storageRead([serverKey("onboarding_receipts", evidence.receipt_id)]);
-  if (receipts.length !== 1 || receipts[0].value.kind !== kind) {
-    return null;
-  }
-  return receipts[0].value;
 }
 
 function serverKey(collection, key) {
@@ -234,7 +282,16 @@ function serverWrite(collection, key, value, version) {
 }
 
 function userWrite(collection, key, userId, value) {
-  return { collection: collection, key: key, userId: userId, value: value, permissionRead: 0, permissionWrite: 0 };
+  return { collection: collection, key: key, userId: userId, value: value, permissionRead: 1, permissionWrite: 0 };
+}
+
+function decryptedPassword(nk, cipherText, encryptionKey) {
+  var bytes = new Uint8Array(nk.base64Decode(nk.aes256Decrypt(cipherText, encryptionKey)));
+  var password = "";
+  for (var index = 0; index < bytes.length; index += 1) {
+    password += String.fromCharCode(bytes[index]);
+  }
+  return password;
 }
 
 function parseIsoDate(value) {

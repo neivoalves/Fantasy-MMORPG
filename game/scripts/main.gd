@@ -3,7 +3,7 @@ extends Node2D
 const EnemyScene := preload("res://scripts/enemy.gd")
 const ProjectileScene := preload("res://scripts/projectile.gd")
 const ContentPackageLoader := preload("res://scripts/content_package.gd")
-const OnboardingScreenScene := preload("res://scripts/onboarding_screen.gd")
+const AccountLoginScreenScene := preload("res://scripts/account_login_screen.gd")
 const CONTENT_PACKAGE_PATH := "res://content/packages/phase_0_combat.json"
 const RUNTIME_SIMULATION_COMPATIBILITY := "phase_0.combat.v1"
 
@@ -39,10 +39,10 @@ func _ready() -> void:
 	player.falling_star_landed.connect(_land_falling_star)
 	player.manual_override.connect(func(): hud.show_status("Manual WASD override cancelled assisted movement or hard cast."))
 	player.action_rejected.connect(hud.show_status)
-	hud.show_status("Complete onboarding to enter %s." % admission.display.package_id)
-	var onboarding_screen = OnboardingScreenScene.new()
-	onboarding_screen.character_selected.connect(_on_character_selected)
-	add_child(onboarding_screen)
+	hud.show_status("Sign in to enter %s." % admission.display.package_id)
+	var account_login_screen = AccountLoginScreenScene.new()
+	account_login_screen.character_selected.connect(_on_character_selected)
+	add_child(account_login_screen)
 
 func _on_character_selected(_account_id: String, _character_id: String) -> void:
 	_spawn_dense_pack()

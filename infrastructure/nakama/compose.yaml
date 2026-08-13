@@ -26,9 +26,7 @@ services:
         --database.address postgres:${POSTGRES_PASSWORD:?copy .env.example to .env first}@postgres:5432/nakama
         --logger.level INFO
         --runtime.http_key ${NAKAMA_RUNTIME_HTTP_KEY:?copy .env.example to .env first}
-        --runtime.env FANTASY_COARSE_TERRITORY=${FANTASY_COARSE_TERRITORY:?copy .env.example to .env first}
         --runtime.env FANTASY_ONBOARDING_ENCRYPTION_KEY=${FANTASY_ONBOARDING_ENCRYPTION_KEY:?copy .env.example to .env first}
-        --runtime.env FANTASY_LOCAL_EMAIL_DELIVERY=enabled
         --session.encryption_key ${NAKAMA_SESSION_ENCRYPTION_KEY:?copy .env.example to .env first}
         --session.refresh_encryption_key ${NAKAMA_SESSION_REFRESH_ENCRYPTION_KEY:?copy .env.example to .env first}
         --socket.server_key ${NAKAMA_SOCKET_SERVER_KEY:?copy .env.example to .env first}

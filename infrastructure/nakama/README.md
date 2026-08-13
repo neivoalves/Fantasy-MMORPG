@@ -21,25 +21,20 @@ are available on the host:
 Use the console username and password in the untracked `.env` file. The local
 database persists in the `fantasy-mmorpg-nakama_nakama-postgres` Docker volume.
 
-## Local onboarding
+## Onboarding authority
 
-The `onboarding` Nakama runtime RPC is the sole writer for Age Eligibility
-evidence, Account Territory evidence, Game Accounts, Character Names, and
-characters. The Godot client calls it over HTTP; it never owns an in-memory
-account or character index.
+`portal_onboarding` is a private, runtime-key-protected RPC for the Account
+Portal. It is the sole writer for Age Eligibility evidence, Account Territory
+evidence, Game Accounts, Character Names, and characters. `characters` is the
+separate authenticated player RPC for listing, creating, and selecting a
+character. Godot never has the runtime key and cannot create a Game Account.
 
-For local development only, `FANTASY_COARSE_TERRITORY=DE` is a hosting-boundary
-signal and verification links are delivered to the Nakama container logs. The
-Godot client receives only a `registration_id`, never the verification token.
-Retrieve a local token with:
-
-```sh
-docker compose logs nakama | rg 'local-email-verification'
-```
-
-Production must provide its coarse location signal at the hosting boundary and
-replace the local email delivery mode before accepting registrations. The module
-fails closed when local delivery is disabled.
+The Cloudflare Account Portal supplies the trusted coarse territory result and
+uses Resend to send the verification link. See
+[`services/account-portal`](../../services/account-portal) for its configuration
+and deployment instructions. The local contract test invokes the private RPC
+directly with the local runtime key; it is a deterministic test fixture, not an
+email-delivery substitute.
 
 Run the local RPC contract test with:
 
@@ -52,5 +47,5 @@ To remove local Nakama data as well as the containers, run:
 docker compose down --volumes
 ```
 
-`modules/` is mounted at Nakama’s runtime-module path for future server-side
-modules. Do not put production credentials in `.env` or this Compose stack.
+`modules/` is mounted at Nakama’s runtime-module path. Do not put production
+credentials in `.env` or this Compose stack.
