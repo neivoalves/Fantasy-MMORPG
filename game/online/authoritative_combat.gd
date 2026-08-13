@@ -87,7 +87,7 @@ func admit(admission: Dictionary, peer_id: int, spawn_position := Vector2(300.0,
 		"character_id": character_id, "class_id": class_id, "position": spawn_position,
 		"health": character_maximum_health, "maximum_health": character_maximum_health,
 		"mana": maximum_mana, "maximum_mana": maximum_mana,
-		"energy": energy, "agility": int(build_path.agility), "melee_reach_bonus": float(build_path.get("melee_reach_bonus", 0)),
+		"energy": energy, "agility": int(build_path.agility), "melee_reach_bonus": float(build_path.get("melee_reach_bonus", 0)), "incoming_damage_reduction": float(build_path.get("incoming_damage_reduction", 0)),
 		"input": Vector2.ZERO, "last_sequence": -1, "next_action_request_tick": 0,
 		"cooldowns": {}, "basic_attack_target_id": "", "dead_until_tick": 0,
 		"barrier_contributions": {}, "effects": {}, "channels": [], "pending_active": {}
@@ -427,7 +427,7 @@ func _add_barrier(target: Dictionary, contribution_id: String, amount: int, dura
 	target.barrier_contributions[contribution_id] = {"amount": capped, "until_tick": tick + ceili(duration_seconds * TICK_RATE)}
 
 func _apply_damage_to_character(character: Dictionary, amount: int, source: String) -> void:
-	var reduced := float(amount)
+	var reduced := float(amount) * (1.0 - float(character.get("incoming_damage_reduction", 0.0)))
 	for effect in character.effects.values():
 		if effect.has("damage_reduction"):
 			reduced *= 1.0 - float(effect.damage_reduction)

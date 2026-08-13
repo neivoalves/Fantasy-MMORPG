@@ -10,6 +10,7 @@ func _init() -> void:
 	_test_mana_cost_cooldown_and_energy_gate_are_server_authoritative()
 	_test_selected_enemy_active_skills_auto_approach_before_casting()
 	_test_ground_active_skill_waits_for_its_hard_cast()
+	_test_sword_and_shield_loadout_reduces_incoming_damage()
 	_test_barrier_is_composed_capped_and_absorbs_damage()
 	_test_friendly_active_skill_targets_a_selected_ally()
 	_test_each_class_clears_a_basic_solo_pack()
@@ -80,6 +81,14 @@ func _test_ground_active_skill_waits_for_its_hard_cast() -> void:
 	for _step in 12:
 		combat.step()
 	_expect(combat.monster_state("monster.1").health < 100, "ground Active Skills apply their impact after the fixed hard-cast time")
+
+func _test_sword_and_shield_loadout_reduces_incoming_damage() -> void:
+	var combat := _combat()
+	combat.admit({"character_id": "greatsword", "character_class": "Warrior", "build_path": "build.warrior.greatsword", "authority_generation": 7}, 1)
+	combat.admit({"character_id": "shield", "character_class": "Warrior", "build_path": "build.warrior.sword_shield", "authority_generation": 7}, 2)
+	combat.apply_damage("greatsword", 20, "test")
+	combat.apply_damage("shield", 20, "test")
+	_expect(combat.character_state("shield").health > combat.character_state("greatsword").health, "Sword-and-shield is the defensive Warrior loadout")
 
 func _test_each_class_clears_a_basic_solo_pack() -> void:
 	for class_label in ["Warrior", "Mage", "Cleric"]:
