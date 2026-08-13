@@ -1,7 +1,7 @@
 class_name AccountLoginScreen
 extends CanvasLayer
 
-signal character_selected(account_id: String, character_id: String)
+signal character_selected(account_id: String, character_id: String, session_token: String)
 
 const NakamaGameClientScript = preload("res://scripts/nakama_game_client.gd")
 const ACCOUNT_PORTAL_URL := "https://accounts.example-game.de"
@@ -115,7 +115,7 @@ func _on_character_response(action: String, response: Dictionary) -> void:
 			_load_character_picker([response])
 			_select_character()
 		"select_character":
-			character_selected.emit(response.character.account_id, response.character.character_id)
+			character_selected.emit(response.character.account_id, response.character.character_id, client.session_token)
 			queue_free()
 
 func _load_character_picker(characters: Array) -> void:

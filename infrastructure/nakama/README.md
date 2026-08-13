@@ -29,6 +29,14 @@ evidence, Game Accounts, Character Names, and characters. `characters` is the
 separate authenticated player RPC for listing, creating, and selecting a
 character. Godot never has the runtime key and cannot create a Game Account.
 
+`map_admissions` is the authenticated player interface that issues opaque Map
+Admission or Reattachment Tickets. `map_authority` is the separate Map-server
+interface for registering Map Instances, redeeming tickets, and reporting a
+failed authority. It requires both the runtime HTTP key and
+`FANTASY_MAP_AUTHORITY_KEY`; the Account Portal and Godot client must not hold
+the latter. The local stack's value is development-only and is supplied by
+`.env.example`.
+
 The Cloudflare Account Portal supplies the trusted coarse territory result and
 uses Resend to send the verification link. See
 [`services/account-portal`](../../services/account-portal) for its configuration
@@ -41,6 +49,19 @@ Run the local RPC contract test with:
 ```sh
 ./tests/onboarding_rpc_test.sh
 ```
+
+For an interactive local Map Admission, run the separate trusted Map Host after
+Nakama is healthy:
+
+```sh
+NAKAMA_RUNTIME_HTTP_KEY=fantasy-mmorpg-local-http-key \
+FANTASY_MAP_AUTHORITY_KEY=fantasy-mmorpg-local-map-authority-key \
+node ../map-host/local_map_authority_host.mjs
+```
+
+It owns the per-instance renewable authority lease and redeems the opaque
+ticket sent by Godot to its registered local endpoint. It is a development
+Map-server process, not a player-client credential source.
 To remove local Nakama data as well as the containers, run:
 
 ```sh

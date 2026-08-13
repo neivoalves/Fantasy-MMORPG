@@ -3,6 +3,7 @@ extends Node
 
 signal authentication_received(response: Dictionary)
 signal character_response_received(action: String, response: Dictionary)
+signal map_admission_response_received(action: String, response: Dictionary)
 
 const LOCAL_NAKAMA_URL := "http://127.0.0.1:7350"
 const LOCAL_CLIENT_SERVER_KEY := "nakama-local-socket-server-key"
@@ -34,6 +35,30 @@ func request_characters(action: String, payload: Dictionary = {}) -> void:
 		request.queue_free()
 		character_response_received.emit(action, {"accepted": false, "reason": "nakama_unavailable"})
 
+func request_map_admission(action: String, payload: Dictionary = {}) -> void:
+	if session_token.is_empty():
+		map_admission_response_received.emit(action, {"accepted": false, "reason": "email_unverified"})
+		return
+	var request := HTTPRequest.new()
+	add_child(request)
+	request.request_completed.connect(_on_map_admission_request_completed.bind(action, request))
+	var headers := PackedStringArray(["Content-Type: application/json", "Authorization: Bearer %s" % session_token])
+	var body := payload.duplicate(true)
+	body.action = action
+	var error := request.request("%s/v2/rpc/map_admissions?unwrap" % nakama_url, headers, HTTPClient.METHOD_POST, JSON.stringify(body))
+	if error != OK:
+		request.queue_free()
+		map_admission_response_received.emit(action, {"accepted": false, "reason": "nakama_unavailable"})
+
+func redeem_with_map_host(host_endpoint: String, ticket: String) -> void:
+	var request := HTTPRequest.new()
+	add_child(request)
+	request.request_completed.connect(_on_map_admission_request_completed.bind("redeem_admission", request))
+	var error := request.request("%s/redeem" % host_endpoint, PackedStringArray(["Content-Type: application/json"]), HTTPClient.METHOD_POST, JSON.stringify({"ticket": ticket}))
+	if error != OK:
+		request.queue_free()
+		map_admission_response_received.emit("redeem_admission", {"accepted": false, "reason": "map_host_unavailable"})
+
 func _new_request(action: String) -> HTTPRequest:
 	var request := HTTPRequest.new()
 	add_child(request)
@@ -63,3 +88,14 @@ func _emit_response(action: String, response: Dictionary) -> void:
 		authentication_received.emit(response)
 		return
 	character_response_received.emit(action, response)
+
+func _on_map_admission_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray, action: String, request: HTTPRequest) -> void:
+	request.queue_free()
+	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
+		map_admission_response_received.emit(action, {"accepted": false, "reason": "nakama_unavailable"})
+		return
+	var response = JSON.parse_string(body.get_string_from_utf8())
+	if not response is Dictionary:
+		map_admission_response_received.emit(action, {"accepted": false, "reason": "nakama_response_invalid"})
+		return
+	map_admission_response_received.emit(action, response)

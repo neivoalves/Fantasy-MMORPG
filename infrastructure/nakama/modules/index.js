@@ -3,6 +3,9 @@ var VERIFICATION_TTL_MILLIS = 20 * 60 * 1000;
 var PLAYABLE_CLASSES = ["Warrior", "Mage", "Cleric"];
 var RESERVED_CHARACTER_NAMES = ["admin", "gm", "moderator", "support"];
 var PROHIBITED_CHARACTER_NAME_TERMS = ["hateword"];
+var MAP_ADMISSION_TICKET_TTL_MILLIS = 60 * 1000;
+var MAP_AUTHORITY_LEASE_TTL_MILLIS = 60 * 1000;
+var COMPATIBILITY_SURFACES = ["protocol", "interface", "schema", "simulation", "server_content", "display"];
 var TerritoryAllowlist = {
   approvedTerritories: ["DE"],
   includes: function (territory) {
@@ -14,7 +17,52 @@ function InitModule(ctx, logger, nk, initializer) {
   initializer.registerBeforeAuthenticateEmail(beforeAuthenticateEmail);
   initializer.registerRpc("portal_onboarding", portalOnboardingRpc);
   initializer.registerRpc("characters", characterRpc);
+  initializer.registerRpc("map_admissions", mapAdmissionsRpc);
+  initializer.registerRpc("map_authority", mapAuthorityRpc);
   logger.info("Registered Nakama Account Portal and character RPCs.");
+}
+
+function mapAdmissionsRpc(ctx, logger, nk, payload) {
+  var request = parsedRequest(payload);
+  if (request === null || typeof ctx.userId !== "string" || ctx.userId === "" || !hasVerifiedEligibility(ctx, nk)) {
+    return rejected("email_unverified");
+  }
+  if (!ownsCharacter(ctx, nk, request.character_id)) {
+    return rejected("character_unavailable");
+  }
+  if (!validCompatibility(request.compatibility)) {
+    return rejected("compatibility_invalid");
+  }
+  switch (request.action) {
+    case "request_admission":
+      return requestMapAdmission(ctx, nk, request);
+    case "request_reattachment_or_recovery":
+      return requestReattachmentOrRecovery(ctx, nk, request);
+    default:
+      return rejected("action_unavailable");
+  }
+}
+
+function mapAuthorityRpc(ctx, logger, nk, payload) {
+  var request = parsedRequest(payload);
+  if (request === null || typeof ctx.env.FANTASY_MAP_AUTHORITY_KEY !== "string" || ctx.env.FANTASY_MAP_AUTHORITY_KEY.length === 0 || request.map_authority_key !== ctx.env.FANTASY_MAP_AUTHORITY_KEY) {
+    return rejected("map_authority_unauthorized");
+  }
+  if (request.action !== "register_instance" && !hasCurrentAuthorityLease(nk, request)) {
+    return rejected("authority_stale");
+  }
+  switch (request.action) {
+    case "register_instance":
+      return registerMapInstance(nk, request);
+    case "redeem_admission":
+      return redeemMapAdmission(nk, request);
+    case "report_authority_state":
+      return reportAuthorityState(nk, request);
+    case "renew_authority_lease":
+      return renewAuthorityLease(nk, request);
+    default:
+      return rejected("action_unavailable");
+  }
 }
 
 function beforeAuthenticateEmail(ctx, logger, nk, request) {
@@ -254,11 +302,414 @@ function createCharacter(ctx, nk, request) {
 }
 
 function selectCharacter(ctx, nk, request) {
+  var accountSessions = nk.storageRead([serverKey("gameplay_sessions_by_account", ctx.userId)]);
+  if (accountSessions.length === 1) {
+    var characterSessions = nk.storageRead([serverKey("gameplay_sessions_by_character", accountSessions[0].value.character_id)]);
+    if (characterSessions.length !== 1 || characterSessions[0].value.state !== "Expired") {
+      return rejected("gameplay_session_active");
+    }
+  }
   var characters = nk.storageRead([{ collection: "characters", key: request.character_id, userId: ctx.userId }]);
   if (characters.length !== 1) {
     return rejected("character_unavailable");
   }
   return accepted({ character: characters[0].value });
+}
+
+function requestMapAdmission(ctx, nk, request) {
+  releaseExpiredPendingSession(nk, ctx.userId, request.character_id);
+  var existingCharacterSession = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
+  var existingAccountSession = nk.storageRead([serverKey("gameplay_sessions_by_account", ctx.userId)]);
+  if ((existingCharacterSession.length === 1 && existingCharacterSession[0].value.state !== "Expired") || (existingAccountSession.length === 1 && !expiredSessionForAccount(nk, existingAccountSession[0].value.character_id, ctx.userId))) {
+    return rejected("gameplay_session_active");
+  }
+  var instanceRecord = compatibleAvailableInstanceRecord(nk, request.compatibility, "");
+  if (instanceRecord === null) {
+    return rejected("map_unavailable");
+  }
+  var instance = instanceRecord.value;
+  instance.reservation_count += 1;
+  var session = {
+    session_id: nk.uuidv4(),
+    account_id: ctx.userId,
+    character_id: request.character_id,
+    state: "Connecting"
+  };
+  var issued = issueMapAdmissionTicket(nk, session, instance, request.compatibility, "ordinary");
+  try {
+    nk.storageWrite([
+      serverWrite("gameplay_sessions_by_character", session.character_id, session, existingCharacterSession.length === 1 ? existingCharacterSession[0].version : "*"),
+      serverWrite("gameplay_sessions_by_account", session.account_id, { character_id: session.character_id }, existingAccountSession.length === 1 ? existingAccountSession[0].version : "*"),
+      serverWrite("map_instances", instance.instance_id, instance, instanceRecord.version),
+      serverWrite("map_admission_tickets", issued.ticket_digest, issued.ticket_record, "*")
+    ]);
+  } catch (error) {
+    return rejected("gameplay_session_active");
+  }
+  return accepted(admissionOffer(session, issued.ticket, issued.ticket_record));
+}
+
+function requestReattachmentOrRecovery(ctx, nk, request) {
+  releaseExpiredPendingSession(nk, ctx.userId, request.character_id);
+  var records = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
+  if (records.length !== 1 || records[0].value.account_id !== ctx.userId || records[0].value.state !== "Admitted") {
+    return rejected("gameplay_session_unavailable");
+  }
+  var session = records[0].value;
+  var liveAdmission = session.live_admission;
+  var sourceRecord = liveAdmission === undefined ? null : readMapInstanceRecord(nk, liveAdmission.instance_id);
+  var source = sourceRecord === null ? null : sourceRecord.value;
+  var healthy = source !== null && source.lifecycle === "Available" && source.authority_lease_expires_at >= Date.now() && source.authority_generation === liveAdmission.authority_generation && sameCompatibility(source.compatibility, request.compatibility);
+  var recoveryMapId = liveAdmission === undefined ? "" : liveAdmission.map_id;
+  var recoveryPrimaryHub = liveAdmission === undefined ? "" : liveAdmission.primary_hub;
+  if (source !== null && source.lifecycle === "CommittedTransfer" && source.committed_destination !== undefined) {
+    recoveryMapId = source.committed_destination.map_id;
+    recoveryPrimaryHub = source.committed_destination.primary_hub;
+  }
+  var instanceRecord = healthy ? sourceRecord : compatibleAvailableInstanceRecord(nk, request.compatibility, liveAdmission === undefined ? "" : liveAdmission.instance_id, recoveryMapId, recoveryPrimaryHub);
+  if (instanceRecord === null) {
+    return rejected(healthy ? "reattachment_unavailable" : "recovery_unavailable");
+  }
+  var instance = instanceRecord.value;
+  var admissionKind = healthy ? "reattachment" : "recovery";
+  if (!healthy) {
+    instance.reservation_count += 1;
+    if (sourceRecord !== null && source.live_admission_count > 0) {
+      source.live_admission_count -= 1;
+    }
+  }
+  session.state = healthy ? "Reattaching" : "Recovering";
+  var issued = issueMapAdmissionTicket(nk, session, instance, request.compatibility, admissionKind);
+  try {
+    var writes = [
+      serverWrite("gameplay_sessions_by_character", session.character_id, session, records[0].version),
+      serverWrite("map_admission_tickets", issued.ticket_digest, issued.ticket_record, "*")
+    ];
+    if (!healthy) {
+      writes.push(serverWrite("map_instances", instance.instance_id, instance, instanceRecord.version));
+      if (sourceRecord !== null) {
+        writes.push(serverWrite("map_instances", source.instance_id, source, sourceRecord.version));
+      }
+    }
+    nk.storageWrite(writes);
+  } catch (error) {
+    return rejected("gameplay_session_changed");
+  }
+  return accepted(admissionOffer(session, issued.ticket, issued.ticket_record));
+}
+
+function registerMapInstance(nk, request) {
+  if (typeof request.instance_id !== "string" || typeof request.map_id !== "string" || typeof request.primary_hub !== "string" || typeof request.host_endpoint !== "string" || typeof request.authority_generation !== "number" || request.authority_generation < 1 || !validCompatibility(request.compatibility)) {
+    return rejected("instance_invalid");
+  }
+  var instanceRecords = nk.storageRead([serverKey("map_instances", request.instance_id)]);
+  if (instanceRecords.length === 1) {
+    return rejected("instance_identity_reused");
+  }
+  var authorityLease = nk.uuidv4();
+  var instance = {
+    instance_id: request.instance_id,
+    map_id: request.map_id,
+    primary_hub: request.primary_hub,
+    host_endpoint: request.host_endpoint,
+    authority_generation: request.authority_generation,
+    compatibility: request.compatibility,
+    lifecycle: "Available",
+    hard_capacity: typeof request.hard_capacity === "number" && request.hard_capacity > 0 ? request.hard_capacity : 20,
+    reservation_count: 0,
+    live_admission_count: 0
+  };
+  instance.authority_lease_digest = nk.sha256Hash(authorityLease);
+  instance.authority_lease_expires_at = Date.now() + MAP_AUTHORITY_LEASE_TTL_MILLIS;
+  var directoryRecords = nk.storageRead([serverKey("map_instance_directory", "active")]);
+  var instanceIds = directoryRecords.length === 1 ? directoryRecords[0].value.instance_ids : [];
+  if (instanceIds.indexOf(request.instance_id) === -1) {
+    instanceIds.push(request.instance_id);
+  }
+  try {
+    nk.storageWrite([
+      serverWrite("map_instances", request.instance_id, instance, "*"),
+      serverWrite("map_instance_directory", "active", { instance_ids: instanceIds }, directoryRecords.length === 1 ? directoryRecords[0].version : "*")
+    ]);
+  } catch (error) {
+    return rejected("instance_changed");
+  }
+  return accepted({ instance_id: instance.instance_id, authority_generation: instance.authority_generation, authority_lease: authorityLease });
+}
+
+function renewAuthorityLease(nk, request) {
+  var records = nk.storageRead([serverKey("map_instances", request.instance_id)]);
+  if (records.length !== 1 || records[0].value.authority_generation !== request.authority_generation || records[0].value.lifecycle !== "Available") {
+    return rejected("authority_stale");
+  }
+  var instance = records[0].value;
+  instance.authority_lease_expires_at = Date.now() + MAP_AUTHORITY_LEASE_TTL_MILLIS;
+  try {
+    nk.storageWrite([serverWrite("map_instances", instance.instance_id, instance, records[0].version)]);
+  } catch (error) {
+    return rejected("authority_stale");
+  }
+  return accepted({ authority_lease: request.authority_lease });
+}
+
+function reportAuthorityState(nk, request) {
+  var records = nk.storageRead([serverKey("map_instances", request.instance_id)]);
+  if (records.length !== 1 || records[0].value.authority_generation !== request.authority_generation || ["Unavailable", "Draining", "Closed", "CommittedTransfer"].indexOf(request.lifecycle) === -1) {
+    return rejected("authority_stale");
+  }
+  if (request.lifecycle === "CommittedTransfer" && (request.committed_destination === null || typeof request.committed_destination !== "object" || typeof request.committed_destination.map_id !== "string" || typeof request.committed_destination.primary_hub !== "string")) {
+    return rejected("handoff_invalid");
+  }
+  var instance = records[0].value;
+  instance.lifecycle = request.lifecycle;
+  instance.committed_destination = request.committed_destination;
+  try {
+    nk.storageWrite([serverWrite("map_instances", request.instance_id, instance, records[0].version)]);
+  } catch (error) {
+    return rejected("authority_stale");
+  }
+  return accepted({});
+}
+
+function hasCurrentAuthorityLease(nk, request) {
+  if (typeof request.instance_id !== "string" || typeof request.authority_generation !== "number" || typeof request.authority_lease !== "string") {
+    return false;
+  }
+  var records = nk.storageRead([serverKey("map_instances", request.instance_id)]);
+  return records.length === 1 && records[0].value.authority_generation === request.authority_generation && records[0].value.authority_lease_expires_at >= Date.now() && records[0].value.authority_lease_digest === nk.sha256Hash(request.authority_lease);
+}
+
+function redeemMapAdmission(nk, request) {
+  if (typeof request.ticket !== "string" || typeof request.redemption_operation_id !== "string") {
+    return rejected("ticket_invalid");
+  }
+  var ticketDigest = nk.sha256Hash(request.ticket);
+  var tickets = nk.storageRead([serverKey("map_admission_tickets", ticketDigest)]);
+  if (tickets.length !== 1 || tickets[0].value.expires_at < Date.now()) {
+    return rejected("ticket_invalid");
+  }
+  var ticket = tickets[0].value;
+  if (ticket.consumed_by !== null) {
+    return ticket.consumed_by === request.redemption_operation_id ? accepted(ticket.redemption_result) : rejected("ticket_replayed");
+  }
+  if (ticket.instance_id !== request.instance_id || ticket.authority_generation !== request.authority_generation) {
+    return rejected("authority_stale");
+  }
+  var instanceRecord = readMapInstanceRecord(nk, ticket.instance_id);
+  var instance = instanceRecord === null ? null : instanceRecord.value;
+  if (instance === null || instance.lifecycle !== "Available" || instance.authority_generation !== ticket.authority_generation || !sameCompatibility(instance.compatibility, ticket.compatibility)) {
+    return rejected("authority_stale");
+  }
+  var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", ticket.character_id)]);
+  if (sessions.length !== 1 || sessions[0].value.session_id !== ticket.session_id || ["Connecting", "Reattaching", "Recovering"].indexOf(sessions[0].value.state) === -1) {
+    return rejected("gameplay_session_changed");
+  }
+  var session = sessions[0].value;
+  session.state = "Admitted";
+  delete session.pending_ticket_digest;
+  delete session.pending_ticket_expires_at;
+  session.live_admission = mapAdmissionFromTicket(ticket);
+  ticket.consumed_by = request.redemption_operation_id;
+  ticket.redemption_result = admissionResult(session, ticket);
+  if (ticket.reserves_capacity === true) {
+    instance.reservation_count -= 1;
+    instance.live_admission_count += 1;
+  }
+  try {
+    nk.storageWrite([
+      serverWrite("gameplay_sessions_by_character", session.character_id, session, sessions[0].version),
+      serverWrite("map_instances", instance.instance_id, instance, instanceRecord.version),
+      serverWrite("map_admission_tickets", ticketDigest, ticket, tickets[0].version)
+    ]);
+  } catch (error) {
+    return rejected("gameplay_session_changed");
+  }
+  return accepted(ticket.redemption_result);
+}
+
+function issueMapAdmissionTicket(nk, session, instance, compatibility, admissionKind) {
+  var ticket = nk.uuidv4();
+  var ticketRecord = {
+    session_id: session.session_id,
+    account_id: session.account_id,
+    character_id: session.character_id,
+    instance_id: instance.instance_id,
+    map_id: instance.map_id,
+    authority_generation: instance.authority_generation,
+    compatibility: compatibility,
+    reservation_id: nk.uuidv4(),
+    reserves_capacity: admissionKind !== "reattachment",
+    expires_at: Date.now() + MAP_ADMISSION_TICKET_TTL_MILLIS,
+    admission_kind: admissionKind,
+    primary_hub: instance.primary_hub,
+    host_endpoint: instance.host_endpoint,
+    consumed_by: null
+  };
+  var ticketDigest = nk.sha256Hash(ticket);
+  session.pending_ticket_digest = ticketDigest;
+  session.pending_ticket_expires_at = ticketRecord.expires_at;
+  return { ticket: ticket, ticket_digest: ticketDigest, ticket_record: ticketRecord };
+}
+
+function releaseExpiredPendingSession(nk, accountId, characterId) {
+  var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", characterId)]);
+  if (sessions.length !== 1 || sessions[0].value.account_id !== accountId || sessions[0].value.pending_ticket_expires_at === undefined || sessions[0].value.pending_ticket_expires_at >= Date.now()) {
+    return;
+  }
+  var session = sessions[0].value;
+  var expiredTicketDigest = session.pending_ticket_digest;
+  var tickets = nk.storageRead([serverKey("map_admission_tickets", expiredTicketDigest)]);
+  var ticket = tickets.length === 1 ? tickets[0].value : null;
+  var instanceRecord = ticket === null ? null : readMapInstanceRecord(nk, ticket.instance_id);
+  var instance = instanceRecord === null ? null : instanceRecord.value;
+  if (ticket !== null && ticket.reserves_capacity === true && instance !== null && instance.reservation_count > 0) {
+    instance.reservation_count -= 1;
+  }
+  if (session.state === "Reattaching" || session.state === "Recovering") {
+    session.state = "Admitted";
+    delete session.pending_ticket_digest;
+    delete session.pending_ticket_expires_at;
+    try {
+      var writes = [serverWrite("gameplay_sessions_by_character", characterId, session, sessions[0].version)];
+      if (instance !== null) {
+        writes.push(serverWrite("map_instances", instance.instance_id, instance, instanceRecord.version));
+      }
+      nk.storageWrite(writes);
+    } catch (error) {
+      return;
+    }
+    return;
+  }
+  if (session.state !== "Connecting") {
+    return;
+  }
+  session.state = "Expired";
+  delete session.pending_ticket_digest;
+  delete session.pending_ticket_expires_at;
+  try {
+    var expiryWrites = [serverWrite("gameplay_sessions_by_character", characterId, session, sessions[0].version)];
+    if (instance !== null) {
+      expiryWrites.push(serverWrite("map_instances", instance.instance_id, instance, instanceRecord.version));
+    }
+    nk.storageWrite(expiryWrites);
+  } catch (error) {
+    return;
+  }
+}
+
+function admissionOffer(session, ticket, ticketRecord) {
+  var offer = {
+    session_id: session.session_id,
+    state: session.state,
+    ticket: ticket,
+    admission_kind: ticketRecord.admission_kind,
+    instance_id: ticketRecord.instance_id,
+    authority_generation: ticketRecord.authority_generation,
+    reservation_id: ticketRecord.reservation_id
+  };
+  offer.host_endpoint = ticketRecord.host_endpoint;
+  if (ticketRecord.admission_kind === "recovery") {
+    offer.primary_hub = ticketRecord.primary_hub;
+    offer.death_loss = false;
+    offer.transfer_fee = false;
+    offer.voluntary_instance_change_cooldown = false;
+  }
+  return offer;
+}
+
+function admissionResult(session, ticket) {
+  var result = {
+    session_id: session.session_id,
+    state: session.state,
+    admission_kind: ticket.admission_kind,
+    character_id: ticket.character_id,
+    instance_id: ticket.instance_id,
+    authority_generation: ticket.authority_generation
+  };
+  if (ticket.admission_kind === "recovery") {
+    result.primary_hub = ticket.primary_hub;
+    result.death_loss = false;
+    result.transfer_fee = false;
+    result.voluntary_instance_change_cooldown = false;
+  }
+  return result;
+}
+
+function mapAdmissionFromTicket(ticket) {
+  return {
+    instance_id: ticket.instance_id,
+    map_id: ticket.map_id,
+    primary_hub: ticket.primary_hub,
+    authority_generation: ticket.authority_generation,
+    compatibility: ticket.compatibility,
+    admission_kind: ticket.admission_kind
+  };
+}
+
+function compatibleAvailableInstanceRecord(nk, compatibility, excludedInstanceId, requiredMapId, requiredPrimaryHub) {
+  var directory = nk.storageRead([serverKey("map_instance_directory", "active")]);
+  if (directory.length !== 1) {
+    return null;
+  }
+  for (var index = 0; index < directory[0].value.instance_ids.length; index += 1) {
+    var instanceId = directory[0].value.instance_ids[index];
+    if (instanceId === excludedInstanceId) {
+      continue;
+    }
+    var instanceRecord = readMapInstanceRecord(nk, instanceId);
+    var instance = instanceRecord === null ? null : instanceRecord.value;
+    if (instance !== null && instance.lifecycle === "Available" && instance.authority_lease_expires_at >= Date.now() && (requiredMapId === undefined || requiredMapId === "" || instance.map_id === requiredMapId) && (requiredPrimaryHub === undefined || requiredPrimaryHub === "" || instance.primary_hub === requiredPrimaryHub) && instance.live_admission_count + instance.reservation_count < instance.hard_capacity && sameCompatibility(instance.compatibility, compatibility)) {
+      return instanceRecord;
+    }
+  }
+  return null;
+}
+
+function expiredSessionForAccount(nk, characterId, accountId) {
+  var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", characterId)]);
+  return sessions.length === 1 && sessions[0].value.account_id === accountId && sessions[0].value.state === "Expired";
+}
+
+function readMapInstance(nk, instanceId) {
+  var record = readMapInstanceRecord(nk, instanceId);
+  return record === null ? null : record.value;
+}
+
+function readMapInstanceRecord(nk, instanceId) {
+  var records = nk.storageRead([serverKey("map_instances", instanceId)]);
+  return records.length === 1 ? records[0] : null;
+}
+
+function ownsCharacter(ctx, nk, characterId) {
+  if (typeof characterId !== "string") {
+    return false;
+  }
+  return nk.storageRead([{ collection: "characters", key: characterId, userId: ctx.userId }]).length === 1;
+}
+
+function validCompatibility(value) {
+  if (value === null || typeof value !== "object") {
+    return false;
+  }
+  for (var index = 0; index < COMPATIBILITY_SURFACES.length; index += 1) {
+    if (typeof value[COMPATIBILITY_SURFACES[index]] !== "string" || value[COMPATIBILITY_SURFACES[index]] === "") {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameCompatibility(left, right) {
+  if (!validCompatibility(left) || !validCompatibility(right)) {
+    return false;
+  }
+  for (var index = 0; index < COMPATIBILITY_SURFACES.length; index += 1) {
+    var surface = COMPATIBILITY_SURFACES[index];
+    if (left[surface] !== right[surface]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function parsedRequest(payload) {
