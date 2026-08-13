@@ -3,10 +3,9 @@ extends CanvasLayer
 
 signal character_selected(account_id: String, character_id: String)
 
-const OnboardingAdapterScript = preload("res://scripts/onboarding_authority.gd")
-const OnboardingClientScript = preload("res://scripts/onboarding_client.gd")
+const NakamaOnboardingClientScript = preload("res://scripts/onboarding_client.gd")
 
-var client
+var client: NakamaOnboardingClient
 var age_evidence: Dictionary
 var territory_evidence: Dictionary
 var registration_id := ""
@@ -23,8 +22,9 @@ var action_button: Button
 var step := 0
 
 func _ready() -> void:
-	var nakama_adapter = OnboardingAdapterScript.new(Time.get_date_string_from_system())
-	client = OnboardingClientScript.new(nakama_adapter)
+	client = NakamaOnboardingClientScript.new()
+	client.response_received.connect(_on_nakama_response)
+	add_child(client)
 	var panel := ColorRect.new()
 	panel.color = Color("102017")
 	panel.position = Vector2(220, 110)
@@ -73,46 +73,43 @@ func _field(parent: Control, label_text: String, placeholder: String, y: float) 
 	return field
 
 func _advance() -> void:
+	if action_button.disabled:
+		return
+	action_button.disabled = true
 	match step:
 		0:
-			var age_result = client.complete_neutral_age_screen(birth_date_input.text)
-			var territory_result = client.evaluate_account_territory(territory_input.text, _coarse_location_territory())
-			if not age_result.accepted:
-				_show_rejection(age_result.reason)
-				return
-			if not territory_result.accepted:
-				_show_rejection(territory_result.reason)
-				return
-			age_evidence = age_result.age_eligibility_evidence
-			territory_evidence = territory_result.account_territory_evidence
-			step = 1
+			client.request_action("evaluate_eligibility", {"birth_date": birth_date_input.text, "declared_territory": territory_input.text})
 		1:
-			var registration = client.begin_game_account_registration(age_evidence, territory_evidence, email_input.text, password_input.text)
-			if not registration.accepted:
-				_show_rejection(registration.reason)
-				return
-			registration_id = registration.registration_id
-			# The first-party email link provides verification_token outside this game client.
-			step = 2
+			client.request_action("begin_registration", {"age_eligibility_evidence": age_evidence, "account_territory_evidence": territory_evidence, "email": email_input.text, "password": password_input.text})
 		2:
-			var verification = client.verify_email(registration_id, verification_token_input.text)
-			if not verification.accepted:
-				_show_rejection(verification.reason)
-				return
-			account_id = verification.account_id
+			client.request_action("verify_email", {"registration_id": registration_id, "verification_token": verification_token_input.text})
+		3:
+			client.request_action("create_character", {"character_name": character_name_input.text, "character_class": class_picker.get_item_text(class_picker.selected)})
+
+func _on_nakama_response(action: String, response: Dictionary) -> void:
+	action_button.disabled = false
+	if response.get("accepted") != true:
+		_show_rejection(response.get("reason", "nakama_unavailable"))
+		return
+	match action:
+		"evaluate_eligibility":
+			age_evidence = response.age_eligibility_evidence
+			territory_evidence = response.account_territory_evidence
+			step = 1
+		"begin_registration":
+			registration_id = response.registration_id
+			step = 2
+		"verify_email":
+			account_id = response.account_id
 			birth_date_input.text = ""
 			password_input.text = ""
 			step = 3
-		3:
-			var character = client.create_character(account_id, character_name_input.text, class_picker.get_item_text(class_picker.selected))
-			if not character.accepted:
-				_show_rejection(character.reason)
-				return
-			var selection = client.select_character(account_id, character.character_id)
-			if not selection.accepted:
-				_show_rejection(selection.reason)
-				return
-			character_selected.emit(account_id, character.character_id)
+		"create_character":
+			action_button.disabled = true
+			client.request_action("select_character", {"character_id": response.character_id})
+			return
+		"select_character":
+			character_selected.emit(account_id, response.character.character_id)
 			queue_free()
 	_refresh()
 
@@ -132,7 +129,7 @@ func _refresh() -> void:
 			status_label.text = "Use a first-party email and password. We will send a verification link."
 			action_button.text = "Send verification email"
 		2:
-			status_label.text = "Verification email sent. Open its first-party link, then paste the verification token."
+			status_label.text = "Open the first-party verification link, then paste its token."
 			action_button.text = "Verify email"
 		3:
 			status_label.text = "Create and select your Warrior, Mage, or Cleric. Character Names are globally unique."
@@ -140,7 +137,3 @@ func _refresh() -> void:
 
 func _show_rejection(reason: String) -> void:
 	status_label.text = "Cannot continue: %s" % reason.replace("_", " ")
-
-func _coarse_location_territory() -> String:
-	# Platform-provided coarse location signal belongs to the hosting boundary, not to player input.
-	return OS.get_environment("FANTASY_COARSE_TERRITORY").to_upper()

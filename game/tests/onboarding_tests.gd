@@ -1,6 +1,6 @@
 extends SceneTree
 
-const InMemoryNakamaOnboardingAdapter = preload("res://scripts/onboarding_authority.gd")
+const InMemoryNakamaOnboardingAdapter = preload("res://tests/support/in_memory_nakama_onboarding.gd")
 
 var failures := 0
 

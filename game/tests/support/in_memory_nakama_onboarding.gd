@@ -73,10 +73,6 @@ func begin_game_account_registration(age_eligibility_evidence: Dictionary, accou
 	account_territory_receipts.erase(account_territory_evidence.receipt_id)
 	return {"accepted": true, "registration_id": registration_id, "verification_token": verification_token}
 
-func deliver_verification_token_for_test(registration_id: String) -> String:
-	var registration = pending_registrations_by_id.get(registration_id)
-	return "" if registration == null else registration.verification_token
-
 func verify_email(registration_id: String, verification_token: String) -> Dictionary:
 	var registration = pending_registrations_by_id.get(registration_id)
 	if registration == null or registration.verification_token != verification_token:
