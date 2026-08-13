@@ -7,6 +7,7 @@ var failures := 0
 func _init() -> void:
 	_test_every_class_has_an_innate_action_five_active_skills_and_passive_trait()
 	_test_every_approved_active_skill_is_accepted_by_its_class()
+	_test_each_class_basic_attack_has_a_damage_outcome()
 	_test_mana_cost_cooldown_and_energy_gate_are_server_authoritative()
 	_test_selected_enemy_active_skills_auto_approach_before_casting()
 	_test_ground_active_skill_waits_for_its_hard_cast()
@@ -51,6 +52,15 @@ func _test_every_approved_active_skill_is_accepted_by_its_class() -> void:
 			combat.admit({"character_id": "%s.%s" % [class_id, action_id], "character_class": class_label, "build_path": "build.%s.%s" % [class_label.to_lower(), "greatsword" if class_label == "Warrior" else "destruction" if class_label == "Mage" else "support"], "authority_generation": 7}, 1)
 			var cast: Dictionary = combat.receive_input(1, {"sequence": 1, "action_id": action_id, "target_id": "monster.1", "target_character_id": "%s.%s" % [class_id, action_id], "ground": [360.0, 350.0], "authority_generation": 7})
 			_expect(cast.accepted, "%s is playable through its owning class" % action_id)
+
+func _test_each_class_basic_attack_has_a_damage_outcome() -> void:
+	for class_label in ["Warrior", "Mage", "Cleric"]:
+		var combat := _combat({"monster_health": 100})
+		var build_path := "build.%s.%s" % [class_label.to_lower(), "greatsword" if class_label == "Warrior" else "destruction" if class_label == "Mage" else "support"]
+		combat.admit({"character_id": class_label.to_lower(), "character_class": class_label, "build_path": build_path, "authority_generation": 7}, 1)
+		var result: Dictionary = combat.receive_input(1, {"sequence": 1, "basic_attack_target_id": "monster.1", "authority_generation": 7})
+		combat.step()
+		_expect(result.accepted and combat.monster_state("monster.1").health < 100, "%s Basic Attack targets and damages an enemy" % class_label)
 
 func _test_barrier_is_composed_capped_and_absorbs_damage() -> void:
 	var combat := _combat()
@@ -145,7 +155,7 @@ func _test_build_paths_affect_weapon_damage_and_attack_speed() -> void:
 
 func _test_each_class_clears_a_basic_solo_pack() -> void:
 	for class_label in ["Warrior", "Mage", "Cleric"]:
-		var combat := _combat({"pack_size": 3, "monster_health": 40})
+		var combat := _combat({"pack_size": 3, "monster_health": 40, "monster_damage": 0})
 		var build_path := "build.%s.%s" % [class_label.to_lower(), "greatsword" if class_label == "Warrior" else "destruction" if class_label == "Mage" else "support"]
 		combat.admit({"character_id": class_label.to_lower(), "character_class": class_label, "build_path": build_path, "authority_generation": 7}, 1)
 		var action_index := 1 if class_label == "Warrior" else 0
@@ -153,11 +163,17 @@ func _test_each_class_clears_a_basic_solo_pack() -> void:
 		combat.receive_input(1, {"sequence": 1, "action_id": action_id, "target_id": "monster.1", "ground": [360.0, 350.0], "authority_generation": 7})
 		for _step in 80:
 			combat.step()
-		_expect(combat.living_monster_count() < 3, "%s has a viable solo pack-clearing action" % class_label)
+		var sequence := 2
+		for monster_id in ["monster.1", "monster.2", "monster.3"]:
+			combat.receive_input(1, {"sequence": sequence, "basic_attack_target_id": monster_id, "authority_generation": 7})
+			sequence += 1
+			for _step in 80:
+				combat.step()
+		_expect(combat.living_monster_count() == 0, "%s can clear a solo three-monster pack" % class_label)
 
 func _combat(overrides: Dictionary = {}) -> RefCounted:
 	var combat = AuthoritativeCombat.new()
-	combat.configure_class_kits({"authority_generation": 7, "monster_health": overrides.get("monster_health", 140), "pack_size": overrides.get("pack_size", 10), "blocked_terrain_segments": overrides.get("blocked_terrain_segments", [])})
+	combat.configure_class_kits({"authority_generation": 7, "monster_health": overrides.get("monster_health", 140), "monster_damage": overrides.get("monster_damage", 10), "pack_size": overrides.get("pack_size", 10), "blocked_terrain_segments": overrides.get("blocked_terrain_segments", [])})
 	return combat
 
 func _expect(condition: bool, message: String) -> void:

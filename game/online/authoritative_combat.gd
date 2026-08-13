@@ -56,7 +56,7 @@ func configure_class_kits(overrides: Dictionary = {}) -> void:
 		"character_maximum_health": 100,
 		"character_maximum_mana": 100,
 		"monster_health": overrides.get("monster_health", package.definitions.monsters[0].maximum_health),
-		"monster_damage": 10,
+		"monster_damage": overrides.get("monster_damage", 10),
 		"monster_attack_range": 48.0,
 		"monster_attack_cooldown_ticks": TICK_RATE,
 		"pack_size": overrides.get("pack_size", 10),
