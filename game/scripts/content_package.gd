@@ -18,7 +18,7 @@ const SKILL_EFFECT_CONTRACTS := {
 	"heal": {"targeting": ["friendly"], "fields": ["heal"]}, "damage_buff": {"targeting": ["self"], "fields": ["duration_seconds", "damage_bonus"]},
 	"sanctuary": {"targeting": ["ground"], "fields": ["radius", "cast_seconds", "heal"]}
 }
-const TRAIT_EFFECT_CONTRACTS := {"three_hit_vigor": ["duration_seconds", "health_bonus", "heal"], "three_hit_mana_refund": ["mana_refund"], "overheal_barrier": ["duration_seconds"]}
+const TRAIT_EFFECT_CONTRACTS := {"three_hit_vigor": ["duration_seconds", "internal_cooldown_seconds", "health_bonus", "heal"], "three_hit_mana_refund": ["mana_refund"], "overheal_barrier": ["duration_seconds"]}
 
 static func admit_from_file(path: String, runtime_simulation: String) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -120,8 +120,8 @@ static func _validate(document: Dictionary, runtime_simulation: String) -> Strin
 		if not (class_definition.build_paths is Array) or class_definition.build_paths.size() < 2:
 			return "Every class requires its approved build paths."
 		for build_path in class_definition.build_paths:
-			if not (build_path is Dictionary) or not _has_fields(build_path, ["id", "display_name", "energy", "agility"]) or not _is_definition_id(build_path.id) or not _is_positive_number(build_path.energy) or not _is_positive_number(build_path.agility):
-				return "Every build path requires an identity, display name, Energy, and Agility."
+			if not (build_path is Dictionary) or not _has_fields(build_path, ["id", "display_name", "allocated_energy", "allocated_agility"]) or not _is_definition_id(build_path.id) or not _is_number(build_path.allocated_energy) or not _is_number(build_path.allocated_agility):
+				return "Every build path requires an identity, display name, and allocated attributes."
 	for map_definition in document.maps:
 		if not _has_fields(map_definition, ["monster_ids", "barrier_cap_ratio"]) or not (map_definition.monster_ids is Array) or map_definition.monster_ids.is_empty() or not _is_positive_number(map_definition.barrier_cap_ratio) or map_definition.barrier_cap_ratio > 1:
 			return "Every Map requires monster references and a valid Barrier cap ratio."
@@ -177,6 +177,9 @@ static func _is_positive_number(value) -> bool:
 
 static func _is_nonnegative_number(value) -> bool:
 	return (value is int or value is float) and value >= 0
+
+static func _is_number(value) -> bool:
+	return value is int or value is float
 
 static func _display_definitions(definitions: Array) -> Array:
 	var display_definitions: Array = []

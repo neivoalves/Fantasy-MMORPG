@@ -11,6 +11,8 @@ func _init() -> void:
 	_test_selected_enemy_active_skills_auto_approach_before_casting()
 	_test_ground_active_skill_waits_for_its_hard_cast()
 	_test_sword_and_shield_loadout_reduces_incoming_damage()
+	_test_qualifying_energy_combines_class_base_and_allocation()
+	_test_iron_tempest_follows_the_caster_at_reduced_speed()
 	_test_barrier_is_composed_capped_and_absorbs_damage()
 	_test_friendly_active_skill_targets_a_selected_ally()
 	_test_each_class_clears_a_basic_solo_pack()
@@ -89,6 +91,23 @@ func _test_sword_and_shield_loadout_reduces_incoming_damage() -> void:
 	combat.apply_damage("greatsword", 20, "test")
 	combat.apply_damage("shield", 20, "test")
 	_expect(combat.character_state("shield").health > combat.character_state("greatsword").health, "Sword-and-shield is the defensive Warrior loadout")
+
+func _test_qualifying_energy_combines_class_base_and_allocation() -> void:
+	var combat := _combat()
+	combat.admit({"character_id": "mage.destruction", "character_class": "Mage", "build_path": "build.mage.destruction", "authority_generation": 7}, 1)
+	combat.admit({"character_id": "mage.warding", "character_class": "Mage", "build_path": "build.mage.warding", "authority_generation": 7}, 2)
+	_expect(combat.character_state("mage.destruction").energy == 55 and combat.character_state("mage.warding").energy == 45, "Qualifying Energy is class base Energy plus the build's allocated Energy")
+
+func _test_iron_tempest_follows_the_caster_at_reduced_speed() -> void:
+	var combat := _combat({"pack_size": 2, "monster_health": 100})
+	combat.admit({"character_id": "warrior.tempest", "character_class": "Warrior", "build_path": "build.warrior.greatsword", "authority_generation": 7}, 1, Vector2(300, 350))
+	combat.receive_input(1, {"sequence": 1, "action_id": "skill.iron_tempest", "authority_generation": 7})
+	combat.receive_input(1, {"sequence": 2, "move": [1.0, 0.0], "authority_generation": 7})
+	combat.step()
+	_expect(is_equal_approx(combat.character_state("warrior.tempest").position.x, 306.0), "Iron Tempest reduces movement speed while channeling")
+	for _step in 12:
+		combat.step()
+	_expect(combat.monster_state("monster.2").health < 100, "Iron Tempest remains caster-centered as the Warrior moves")
 
 func _test_each_class_clears_a_basic_solo_pack() -> void:
 	for class_label in ["Warrior", "Mage", "Cleric"]:

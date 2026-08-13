@@ -103,7 +103,7 @@ printf '%s' "${characters}" | jq --exit-status '.accepted == true and (.characte
 
 compatibility="{\"protocol\":\"gameplay.protocol.v1\",\"interface\":\"combat.interface.v1\",\"schema\":\"content.schema.v2\",\"simulation\":\"phase_0.combat.v1\",\"server_content\":\"server_content.v1\",\"display\":\"phase_0.display.${run_id}\"}"
 content_package_id="package.phase_0.combat.v2"
-content_package_digest="8d92af06df9ea237fd4bf80d82033067048914c49be5a689610dd1978747fe54"
+content_package_digest="4a7d83454ad0790c6c57ce7037f4674d17a36a4b946bf9e59a19bb431d181bdc"
 instance_one="aurevia-${run_id}-one"
 instance_two="aurevia-${run_id}-two"
 curl --fail --silent --show-error \

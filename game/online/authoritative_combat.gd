@@ -81,13 +81,14 @@ func admit(admission: Dictionary, peer_id: int, spawn_position := Vector2(300.0,
 	var build_path := _build_path(kit, str(admission.get("build_path", "")))
 	if build_path.is_empty():
 		return _rejected("build_unavailable")
-	var energy := int(build_path.energy)
+	var energy := int(kit.base_energy) + int(build_path.allocated_energy)
+	var agility := int(kit.base_agility) + int(build_path.allocated_agility)
 	var maximum_mana := 50 + energy * 2
 	characters[character_id] = {
 		"character_id": character_id, "class_id": class_id, "position": spawn_position,
 		"health": character_maximum_health, "maximum_health": character_maximum_health,
 		"mana": maximum_mana, "maximum_mana": maximum_mana,
-		"energy": energy, "agility": int(build_path.agility), "melee_reach_bonus": float(build_path.get("melee_reach_bonus", 0)), "incoming_damage_reduction": float(build_path.get("incoming_damage_reduction", 0)),
+		"energy": energy, "agility": agility, "melee_reach_bonus": float(build_path.get("melee_reach_bonus", 0)), "incoming_damage_reduction": float(build_path.get("incoming_damage_reduction", 0)),
 		"input": Vector2.ZERO, "last_sequence": -1, "next_action_request_tick": 0,
 		"cooldowns": {}, "basic_attack_target_id": "", "dead_until_tick": 0,
 		"barrier_contributions": {}, "effects": {}, "channels": [], "pending_active": {}
@@ -343,7 +344,12 @@ func _process_channels(character: Dictionary) -> void:
 			character.channels.erase(channel)
 			continue
 		if tick >= int(channel.next_tick):
-			_damage_monsters_in_radius(channel.origin, float(channel.skill.radius), _scaled_damage(character, channel.skill), character.character_id)
+			var origin: Vector2 = character.position if channel.skill.effect == "channel_damage_area" else channel.origin
+			_damage_monsters_in_radius(origin, float(channel.skill.radius), _scaled_damage(character, channel.skill), character.character_id)
+			if channel.skill.effect == "sanctuary":
+				for candidate in characters.values():
+					if candidate.position.distance_to(origin) <= float(channel.skill.radius):
+						_heal_character(candidate, _heal_amount(character, channel.skill), character, channel.skill)
 			channel.next_tick = tick + ceili(float(channel.skill.tick_seconds) * TICK_RATE)
 
 func _process_monster_attacks() -> void:
@@ -404,6 +410,9 @@ func _apply_passive(character: Dictionary, skill: Dictionary, hit_count: int) ->
 	if passive_trait.effect == "three_hit_mana_refund":
 		character.mana = mini(character.maximum_mana, character.mana + int(passive_trait.mana_refund))
 	elif passive_trait.effect == "three_hit_vigor":
+		if tick < int(character.cooldowns.get(passive_trait.id, 0)):
+			return
+		character.cooldowns[passive_trait.id] = tick + ceili(float(passive_trait.internal_cooldown_seconds) * TICK_RATE)
 		character.maximum_health = character_maximum_health + int(passive_trait.health_bonus)
 		character.health = mini(character.maximum_health, character.health + int(passive_trait.heal))
 		character.effects[passive_trait.id] = {"until_tick": tick + ceili(float(passive_trait.duration_seconds) * TICK_RATE), "health_bonus": passive_trait.health_bonus}
@@ -512,7 +521,7 @@ func _skill_range(character: Dictionary, skill: Dictionary) -> float:
 func _configure_legacy_basic_attack(rules: Dictionary) -> void:
 	var skill := {"id": "skill.arcane_bolt", "kind": "Basic Attack", "targeting": "selected_enemy", "effect": "damage_target", "damage": rules.get("basic_damage", 54), "range": rules.get("basic_range", 64.0), "cooldown_seconds": float(rules.get("basic_cooldown_ticks", 7)) / TICK_RATE}
 	skill_definitions[skill.id] = skill
-	class_definitions["class.mage"] = {"id": "class.mage", "basic_attack_id": skill.id, "active_skill_ids": [], "passive_trait_id": "", "base_energy": 20, "base_agility": 20, "build_paths": [{"id": "build.mage.legacy", "energy": 20, "agility": 20}]}
+	class_definitions["class.mage"] = {"id": "class.mage", "basic_attack_id": skill.id, "active_skill_ids": [], "passive_trait_id": "", "base_energy": 20, "base_agility": 20, "build_paths": [{"id": "build.mage.legacy", "allocated_energy": 0, "allocated_agility": 0}]}
 
 func _input_vector(value) -> Variant:
 	if not (value is Array) or value.size() != 2 or not (value[0] is float or value[0] is int) or not (value[1] is float or value[1] is int):
