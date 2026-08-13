@@ -29,6 +29,7 @@ func _ready() -> void:
 	active_map = active_package.definitions.maps[0]
 	hud.show_status("Sign in to enter %s." % admission.display.package_id)
 	var account_login_screen = AccountLoginScreenScene.new()
+	account_login_screen.class_definitions = active_package.definitions.classes
 	account_login_screen.character_selected.connect(_on_character_selected)
 	add_child(account_login_screen)
 

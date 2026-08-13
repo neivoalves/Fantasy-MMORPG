@@ -15,6 +15,7 @@ var monster_attack_range := 48.0
 var monster_attack_cooldown_ticks := 20
 var interest_radius := 400.0
 var barrier_cap_ratio := 0.35
+var blocked_terrain_segments: Array = []
 var tick := 0
 var class_definitions := {}
 var skill_definitions := {}
@@ -35,6 +36,7 @@ func configure(rules: Dictionary) -> void:
 	monster_attack_cooldown_ticks = rules.get("monster_attack_cooldown_ticks", monster_attack_cooldown_ticks)
 	interest_radius = rules.get("interest_radius", interest_radius)
 	barrier_cap_ratio = rules.get("barrier_cap_ratio", barrier_cap_ratio)
+	blocked_terrain_segments = rules.get("blocked_terrain_segments", blocked_terrain_segments)
 	class_definitions = _definitions_by_id(rules.get("class_definitions", []))
 	skill_definitions = _definitions_by_id(rules.get("skill_definitions", []))
 	trait_definitions = _definitions_by_id(rules.get("trait_definitions", []))
@@ -60,6 +62,7 @@ func configure_class_kits(overrides: Dictionary = {}) -> void:
 		"pack_size": overrides.get("pack_size", 10),
 		"interest_radius": 400.0,
 		"barrier_cap_ratio": package.definitions.maps[0].barrier_cap_ratio,
+		"blocked_terrain_segments": overrides.get("blocked_terrain_segments", package.definitions.maps[0].blocked_terrain_segments),
 		"class_definitions": package.definitions.classes,
 		"skill_definitions": package.definitions.skills,
 		"trait_definitions": package.definitions.traits
@@ -89,6 +92,7 @@ func admit(admission: Dictionary, peer_id: int, spawn_position := Vector2(300.0,
 		"health": character_maximum_health, "maximum_health": character_maximum_health,
 		"mana": maximum_mana, "maximum_mana": maximum_mana,
 		"energy": energy, "agility": agility, "melee_reach_bonus": float(build_path.get("melee_reach_bonus", 0)), "incoming_damage_reduction": float(build_path.get("incoming_damage_reduction", 0)),
+		"damage_bonus": float(build_path.get("damage_bonus", 0)), "basic_attack_cooldown_multiplier": float(build_path.get("basic_attack_cooldown_multiplier", 1)),
 		"input": Vector2.ZERO, "last_sequence": -1, "next_action_request_tick": 0,
 		"cooldowns": {}, "basic_attack_target_id": "", "dead_until_tick": 0,
 		"barrier_contributions": {}, "effects": {}, "channels": [], "pending_active": {}
@@ -194,12 +198,12 @@ func _begin_basic_attack(character: Dictionary, target_id: String) -> Dictionary
 	character.basic_attack_target_id = target_id
 	return {"accepted": true, "server_tick": tick}
 
-func _cast_active_skill(character: Dictionary, action_id: String, input: Dictionary) -> Dictionary:
+func _cast_active_skill(character: Dictionary, action_id: String, input: Dictionary, server_cast_complete := false) -> Dictionary:
 	var kit: Dictionary = class_definitions[character.class_id]
 	if not kit.active_skill_ids.has(action_id):
 		return _rejected("action_unavailable")
 	var skill: Dictionary = skill_definitions[action_id]
-	var cast_complete: bool = input.get("cast_complete", false)
+	var cast_complete: bool = server_cast_complete
 	if not cast_complete and character.energy < skill.energy_required:
 		return _rejected("energy_required")
 	if not cast_complete and character.mana < skill.mana_cost:
@@ -258,7 +262,10 @@ func _apply_skill_effect(character: Dictionary, skill: Dictionary, target: Dicti
 	match skill.effect:
 		"charge":
 			var target_position: Vector2 = target.position
-			character.position = target_position - character.position.direction_to(target_position) * minf(52.0, character.position.distance_to(target_position))
+			var destination: Vector2 = target_position - character.position.direction_to(target_position) * minf(52.0, character.position.distance_to(target_position))
+			if _charge_crosses_blocked_terrain(character.position, destination):
+				return 0
+			character.position = destination
 			return _damage_monster(target, _scaled_damage(character, skill), character.character_id)
 		"damage_target":
 			return _damage_monster(target, _scaled_damage(character, skill), character.character_id)
@@ -287,12 +294,8 @@ func _apply_skill_effect(character: Dictionary, skill: Dictionary, target: Dicti
 					candidate.effects["%s:%s" % [character.character_id, skill.id]] = {"until_tick": tick + ceili(float(skill.duration_seconds) * TICK_RATE), "damage_bonus": bonus}
 			return 0
 		"sanctuary":
-			var origin: Vector2 = target.position
-			var hits := _damage_monsters_in_radius(origin, float(skill.radius), _scaled_damage(character, skill), character.character_id)
-			for candidate in characters.values():
-				if candidate.position.distance_to(origin) <= float(skill.radius):
-					_heal_character(candidate, _heal_amount(character, skill), character, skill)
-			return hits
+			character.channels.append({"skill": skill, "until_tick": tick + ceili(float(skill.duration_seconds) * TICK_RATE), "next_tick": tick, "origin": target.position})
+			return 0
 	return 0
 
 func _process_basic_attack(character: Dictionary) -> void:
@@ -308,7 +311,7 @@ func _process_basic_attack(character: Dictionary) -> void:
 		return
 	if tick < int(character.cooldowns.get(skill.id, 0)):
 		return
-	character.cooldowns[skill.id] = tick + ceili(float(skill.cooldown_seconds) * TICK_RATE)
+	character.cooldowns[skill.id] = tick + ceili(float(skill.cooldown_seconds) * TICK_RATE * float(character.basic_attack_cooldown_multiplier))
 	_damage_monster(monster, _scaled_damage(character, skill), character.character_id)
 
 func _process_pending_active(character: Dictionary) -> void:
@@ -323,9 +326,8 @@ func _process_pending_active(character: Dictionary) -> void:
 		if tick < int(pending.cast_complete_tick):
 			return
 		var completed_input: Dictionary = pending.input.duplicate(true)
-		completed_input.cast_complete = true
 		character.pending_active = {}
-		_cast_active_skill(character, action_id, completed_input)
+		_cast_active_skill(character, action_id, completed_input, true)
 		return
 	var target_id := str(pending.input.get("target_id", ""))
 	if not monsters.has(target_id) or monsters[target_id].health <= 0:
@@ -475,7 +477,7 @@ func _barrier_value(character: Dictionary) -> int:
 	return total
 
 func _scaled_damage(character: Dictionary, skill: Dictionary) -> int:
-	var damage := float(skill.damage) + float(skill.get("energy_scale", 0.0)) * float(character.energy) + float(skill.get("agility_scale", 0.0)) * float(character.agility)
+	var damage := (float(skill.damage) + float(skill.get("energy_scale", 0.0)) * float(character.energy) + float(skill.get("agility_scale", 0.0)) * float(character.agility)) * (1.0 + float(character.get("damage_bonus", 0.0)))
 	for effect in character.effects.values():
 		damage *= 1.0 + float(effect.get("damage_bonus", 0.0))
 	return ceili(damage)
@@ -539,6 +541,13 @@ func _selected_target_needs_approach(character: Dictionary, input: Dictionary) -
 	if not monsters.has(target_id) or monsters[target_id].health <= 0:
 		return false
 	return character.position.distance_to(monsters[target_id].position) > _skill_range(character, skill_definitions[str(input.action_id)])
+
+func _charge_crosses_blocked_terrain(start: Vector2, destination: Vector2) -> bool:
+	for segment in blocked_terrain_segments:
+		if segment is Array and segment.size() == 2 and segment[0] is Array and segment[1] is Array and segment[0].size() == 2 and segment[1].size() == 2:
+			if Geometry2D.segment_intersects_segment(start, destination, _input_point(segment[0]), _input_point(segment[1])) != null:
+				return true
+	return false
 
 func _character_snapshot(character: Dictionary) -> Dictionary:
 	return {"character_id": character.character_id, "position": [character.position.x, character.position.y], "health": character.health, "maximum_health": character.maximum_health, "mana": character.mana, "maximum_mana": character.maximum_mana, "barrier": _barrier_value(character)}

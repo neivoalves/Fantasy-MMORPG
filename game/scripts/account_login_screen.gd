@@ -7,6 +7,7 @@ const NakamaGameClientScript = preload("res://scripts/nakama_game_client.gd")
 const ACCOUNT_PORTAL_URL := "https://accounts.example-game.de"
 
 var client: NakamaGameClient
+var class_definitions: Array = []
 var character_ids := []
 var status_label: Label
 var email_input: LineEdit
@@ -46,15 +47,13 @@ func _ready() -> void:
 	class_picker = OptionButton.new()
 	class_picker.position = Vector2(430, 285)
 	class_picker.size = Vector2(310, 34)
-	for character_class in ["Warrior", "Mage", "Cleric"]:
-		class_picker.add_item(character_class)
 	class_picker.item_selected.connect(_refresh_build_paths)
 	panel.add_child(class_picker)
 	build_picker = OptionButton.new()
 	build_picker.position = Vector2(430, 328)
 	build_picker.size = Vector2(310, 34)
 	panel.add_child(build_picker)
-	_refresh_build_paths(0)
+	_populate_class_picker()
 	character_picker = OptionButton.new()
 	character_picker.position = Vector2(230, 350)
 	character_picker.size = Vector2(510, 34)
@@ -95,11 +94,18 @@ func _create_character() -> void:
 
 func _refresh_build_paths(index: int) -> void:
 	build_picker.clear()
-	var class_label := class_picker.get_item_text(index)
-	var paths := {"Warrior": [["Greatsword loadout", "build.warrior.greatsword"], ["Sword-and-shield loadout", "build.warrior.sword_shield"]], "Mage": [["Destruction Mage", "build.mage.destruction"], ["Warding Mage", "build.mage.warding"]], "Cleric": [["Battle Cleric", "build.cleric.battle"], ["Support Cleric", "build.cleric.support"]]}
-	for path in paths[class_label]:
-		build_picker.add_item(path[0])
-		build_picker.set_item_metadata(build_picker.item_count - 1, path[1])
+	var class_definition: Dictionary = class_definitions[index]
+	for build_path in class_definition.build_paths:
+		build_picker.add_item(build_path.display_name)
+		build_picker.set_item_metadata(build_picker.item_count - 1, build_path.id)
+
+func _populate_class_picker() -> void:
+	if class_definitions.is_empty():
+		push_error("Account Login requires the active Content Package class catalog.")
+		return
+	for class_definition in class_definitions:
+		class_picker.add_item(class_definition.display_name)
+	_refresh_build_paths(0)
 
 func _select_character() -> void:
 	if character_picker.selected < 0 or character_picker.selected >= character_ids.size():

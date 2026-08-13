@@ -123,8 +123,8 @@ static func _validate(document: Dictionary, runtime_simulation: String) -> Strin
 			if not (build_path is Dictionary) or not _has_fields(build_path, ["id", "display_name", "allocated_energy", "allocated_agility"]) or not _is_definition_id(build_path.id) or not _is_number(build_path.allocated_energy) or not _is_number(build_path.allocated_agility):
 				return "Every build path requires an identity, display name, and allocated attributes."
 	for map_definition in document.maps:
-		if not _has_fields(map_definition, ["monster_ids", "barrier_cap_ratio"]) or not (map_definition.monster_ids is Array) or map_definition.monster_ids.is_empty() or not _is_positive_number(map_definition.barrier_cap_ratio) or map_definition.barrier_cap_ratio > 1:
-			return "Every Map requires monster references and a valid Barrier cap ratio."
+		if not _has_fields(map_definition, ["monster_ids", "barrier_cap_ratio", "blocked_terrain_segments"]) or not (map_definition.monster_ids is Array) or map_definition.monster_ids.is_empty() or not (map_definition.blocked_terrain_segments is Array) or not _is_positive_number(map_definition.barrier_cap_ratio) or map_definition.barrier_cap_ratio > 1:
+			return "Every Map requires monster references, blocked terrain, and a valid Barrier cap ratio."
 		for monster_id in map_definition.monster_ids:
 			if not identities_by_group["monsters"].has(monster_id):
 				return "Map references a missing monster: %s." % monster_id

@@ -103,7 +103,8 @@ printf '%s' "${characters}" | jq --exit-status '.accepted == true and (.characte
 
 compatibility="{\"protocol\":\"gameplay.protocol.v1\",\"interface\":\"combat.interface.v1\",\"schema\":\"content.schema.v2\",\"simulation\":\"phase_0.combat.v1\",\"server_content\":\"server_content.v1\",\"display\":\"phase_0.display.${run_id}\"}"
 content_package_id="package.phase_0.combat.v2"
-content_package_digest="4a7d83454ad0790c6c57ce7037f4674d17a36a4b946bf9e59a19bb431d181bdc"
+content_package_digest="9120f59a194954f1511c120b7d9d3f04f86fa138d4f3a5f41b8e827503627ddf"
+class_catalog='[{"class_id":"class.warrior","display_name":"Warrior","build_path_ids":["build.warrior.greatsword","build.warrior.sword_shield"]},{"class_id":"class.mage","display_name":"Mage","build_path_ids":["build.mage.destruction","build.mage.warding"]},{"class_id":"class.cleric","display_name":"Cleric","build_path_ids":["build.cleric.battle","build.cleric.support"]}]'
 instance_one="aurevia-${run_id}-one"
 instance_two="aurevia-${run_id}-two"
 curl --fail --silent --show-error \
@@ -111,7 +112,7 @@ curl --fail --silent --show-error \
   --header 'Content-Type: application/json' \
   --data '{"action":"register_instance"}' \
   "${nakama_url}/v2/rpc/map_authority?unwrap" | assert_rejected map_authority_unauthorized
-instance_registration=$(map_authority_rpc "{\"action\":\"register_instance\",\"instance_id\":\"${instance_one}\",\"map_id\":\"aurevia\",\"primary_hub\":\"aurevia.primary_hub\",\"gameplay_endpoint\":\"127.0.0.1:7460\",\"content_package_id\":\"${content_package_id}\",\"content_package_digest\":\"${content_package_digest}\",\"authority_generation\":7,\"compatibility\":${compatibility}}")
+instance_registration=$(map_authority_rpc "{\"action\":\"register_instance\",\"instance_id\":\"${instance_one}\",\"map_id\":\"aurevia\",\"primary_hub\":\"aurevia.primary_hub\",\"gameplay_endpoint\":\"127.0.0.1:7460\",\"content_package_id\":\"${content_package_id}\",\"content_package_digest\":\"${content_package_digest}\",\"class_catalog\":${class_catalog},\"authority_generation\":7,\"compatibility\":${compatibility}}")
 printf '%s' "${instance_registration}" | assert_accepted
 map_authority_lease=$(printf '%s' "${instance_registration}" | jq -r '.authority_lease')
 test -n "${map_authority_lease}"
@@ -128,7 +129,7 @@ reattachment=$(map_admission_rpc "${session_token}" "{\"action\":\"request_reatt
 printf '%s' "${reattachment}" | jq --exit-status '.accepted == true and .state == "Reattaching" and .admission_kind == "reattachment"' >/dev/null
 map_authority_rpc "{\"action\":\"redeem_admission\",\"ticket\":\"$(printf '%s' "${reattachment}" | jq -r '.ticket')\",\"redemption_operation_id\":\"reattach-${run_id}\",\"instance_id\":\"${instance_one}\",\"authority_generation\":7}" | jq --exit-status '.accepted == true and .admission_kind == "reattachment"' >/dev/null
 map_authority_rpc "{\"action\":\"report_authority_state\",\"instance_id\":\"${instance_one}\",\"authority_generation\":7,\"lifecycle\":\"Unavailable\"}" | assert_accepted
-instance_registration=$(map_authority_rpc "{\"action\":\"register_instance\",\"instance_id\":\"${instance_two}\",\"map_id\":\"aurevia\",\"primary_hub\":\"aurevia.primary_hub\",\"gameplay_endpoint\":\"127.0.0.1:7461\",\"content_package_id\":\"${content_package_id}\",\"content_package_digest\":\"${content_package_digest}\",\"authority_generation\":3,\"compatibility\":${compatibility}}")
+instance_registration=$(map_authority_rpc "{\"action\":\"register_instance\",\"instance_id\":\"${instance_two}\",\"map_id\":\"aurevia\",\"primary_hub\":\"aurevia.primary_hub\",\"gameplay_endpoint\":\"127.0.0.1:7461\",\"content_package_id\":\"${content_package_id}\",\"content_package_digest\":\"${content_package_digest}\",\"class_catalog\":${class_catalog},\"authority_generation\":3,\"compatibility\":${compatibility}}")
 printf '%s' "${instance_registration}" | assert_accepted
 map_authority_lease=$(printf '%s' "${instance_registration}" | jq -r '.authority_lease')
 recovery=$(map_admission_rpc "${session_token}" "{\"action\":\"request_reattachment_or_recovery\",\"character_id\":\"$(printf '%s' "${character}" | jq -r '.character_id')\",\"compatibility\":${compatibility},\"content_package_id\":\"${content_package_id}\",\"content_package_digest\":\"${content_package_digest}\"}")

@@ -36,6 +36,7 @@ func start(instance: Dictionary, gateway: NakamaMapAuthorityGateway) -> void:
 	instance.compatibility = content_admission.compatibility
 	instance.content_package_id = content_admission.package_id
 	instance.content_package_digest = content_admission.digest
+	instance.class_catalog = content_admission.class_catalog
 	var registered: Dictionary = await authority_gateway.register_instance(instance)
 	if registered.get("accepted") != true:
 		started.emit(registered)
@@ -131,6 +132,7 @@ func _configure_combat() -> Dictionary:
 		"pack_size": 10,
 		"interest_radius": 400.0,
 		"barrier_cap_ratio": package.definitions.maps[0].barrier_cap_ratio,
+		"blocked_terrain_segments": package.definitions.maps[0].blocked_terrain_segments,
 		"class_definitions": package.definitions.classes,
 		"skill_definitions": package.definitions.skills,
 		"trait_definitions": package.definitions.traits
@@ -139,5 +141,15 @@ func _configure_combat() -> Dictionary:
 		"accepted": true,
 		"compatibility": package.compatibility_manifest,
 		"package_id": package.package_id,
-		"digest": admission.authoritative.digest
+		"digest": admission.authoritative.digest,
+		"class_catalog": _class_catalog(package)
 	}
+
+func _class_catalog(package: Dictionary) -> Array:
+	var catalog: Array = []
+	for class_definition in package.definitions.classes:
+		var build_path_ids: Array = []
+		for build_path in class_definition.build_paths:
+			build_path_ids.append(build_path.id)
+		catalog.append({"class_id": class_definition.id, "display_name": class_definition.display_name, "build_path_ids": build_path_ids})
+	return catalog

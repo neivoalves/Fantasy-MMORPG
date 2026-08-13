@@ -1,11 +1,5 @@
 var ADULT_AGE = 18;
 var VERIFICATION_TTL_MILLIS = 20 * 60 * 1000;
-var PLAYABLE_CLASSES = ["Warrior", "Mage", "Cleric"];
-var PLAYABLE_BUILD_PATHS = {
-  Warrior: ["build.warrior.greatsword", "build.warrior.sword_shield"],
-  Mage: ["build.mage.destruction", "build.mage.warding"],
-  Cleric: ["build.cleric.battle", "build.cleric.support"]
-};
 var RESERVED_CHARACTER_NAMES = ["admin", "gm", "moderator", "support"];
 var PROHIBITED_CHARACTER_NAME_TERMS = ["hateword"];
 var MAP_ADMISSION_TICKET_TTL_MILLIS = 60 * 1000;
@@ -273,7 +267,8 @@ function listCharacters(ctx, nk) {
 }
 
 function createCharacter(ctx, nk, request) {
-  if (PLAYABLE_CLASSES.indexOf(request.character_class) === -1 || typeof request.build_path !== "string" || PLAYABLE_BUILD_PATHS[request.character_class].indexOf(request.build_path) === -1) {
+  var catalog = activeContentCatalog(ctx, nk);
+  if (catalog === null || !catalogAllowsCharacter(catalog, request.character_class, request.build_path)) {
     return rejected("class_unavailable");
   }
   var normalizedName = normalizeCharacterName(request.character_name);
@@ -405,7 +400,7 @@ function requestReattachmentOrRecovery(ctx, nk, request) {
 }
 
 function registerMapInstance(ctx, nk, request) {
-  if (typeof request.instance_id !== "string" || typeof request.map_id !== "string" || typeof request.primary_hub !== "string" || typeof request.gameplay_endpoint !== "string" || typeof request.content_package_id !== "string" || typeof request.content_package_digest !== "string" || !/^[a-f0-9]{64}$/.test(request.content_package_digest) || typeof request.authority_generation !== "number" || request.authority_generation < 1 || !validCompatibility(request.compatibility) || !matchesActiveContentPackage(ctx, request)) {
+  if (typeof request.instance_id !== "string" || typeof request.map_id !== "string" || typeof request.primary_hub !== "string" || typeof request.gameplay_endpoint !== "string" || typeof request.content_package_id !== "string" || typeof request.content_package_digest !== "string" || !/^[a-f0-9]{64}$/.test(request.content_package_digest) || typeof request.authority_generation !== "number" || request.authority_generation < 1 || !validCompatibility(request.compatibility) || !validClassCatalog(request.class_catalog) || !matchesActiveContentPackage(ctx, request)) {
     return rejected("instance_invalid");
   }
   var instanceRecords = nk.storageRead([serverKey("map_instances", request.instance_id)]);
@@ -420,6 +415,7 @@ function registerMapInstance(ctx, nk, request) {
     gameplay_endpoint: request.gameplay_endpoint,
     content_package_id: request.content_package_id,
     content_package_digest: request.content_package_digest,
+    class_catalog: request.class_catalog,
     authority_generation: request.authority_generation,
     compatibility: request.compatibility,
     lifecycle: "Available",
@@ -514,7 +510,7 @@ function redeemMapAdmission(nk, request) {
   }
   var session = sessions[0].value;
   var characterRecords = nk.storageRead([{ collection: "characters", key: ticket.character_id, userId: ticket.account_id }]);
-  if (characterRecords.length !== 1 || PLAYABLE_CLASSES.indexOf(characterRecords[0].value.character_class) === -1 || typeof characterRecords[0].value.build_path !== "string") {
+  if (characterRecords.length !== 1 || !catalogAllowsCharacter(instance.class_catalog, characterRecords[0].value.character_class, characterRecords[0].value.build_path)) {
     return rejected("class_unavailable");
   }
   session.state = "Admitted";
@@ -732,6 +728,50 @@ function sameCompatibility(left, right) {
 
 function matchesActiveContentPackage(ctx, request) {
   return typeof ctx.env.FANTASY_ACTIVE_CONTENT_PACKAGE_ID === "string" && ctx.env.FANTASY_ACTIVE_CONTENT_PACKAGE_ID.length > 0 && typeof ctx.env.FANTASY_ACTIVE_CONTENT_PACKAGE_DIGEST === "string" && /^[a-f0-9]{64}$/.test(ctx.env.FANTASY_ACTIVE_CONTENT_PACKAGE_DIGEST) && request.content_package_id === ctx.env.FANTASY_ACTIVE_CONTENT_PACKAGE_ID && request.content_package_digest === ctx.env.FANTASY_ACTIVE_CONTENT_PACKAGE_DIGEST;
+}
+
+function activeContentCatalog(ctx, nk) {
+  var directory = nk.storageRead([serverKey("map_instance_directory", "active")]);
+  if (directory.length !== 1) {
+    return null;
+  }
+  for (var index = 0; index < directory[0].value.instance_ids.length; index += 1) {
+    var instanceRecord = readMapInstanceRecord(nk, directory[0].value.instance_ids[index]);
+    if (instanceRecord !== null && instanceRecord.value.lifecycle === "Available" && matchesActiveContentPackage(ctx, instanceRecord.value) && validClassCatalog(instanceRecord.value.class_catalog)) {
+      return instanceRecord.value.class_catalog;
+    }
+  }
+  return null;
+}
+
+function validClassCatalog(catalog) {
+  if (!Array.isArray(catalog) || catalog.length === 0) {
+    return false;
+  }
+  for (var index = 0; index < catalog.length; index += 1) {
+    var entry = catalog[index];
+    if (entry === null || typeof entry !== "object" || typeof entry.class_id !== "string" || typeof entry.display_name !== "string" || !Array.isArray(entry.build_path_ids) || entry.build_path_ids.length < 2) {
+      return false;
+    }
+    for (var buildIndex = 0; buildIndex < entry.build_path_ids.length; buildIndex += 1) {
+      if (typeof entry.build_path_ids[buildIndex] !== "string") {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function catalogAllowsCharacter(catalog, className, buildPath) {
+  if (!validClassCatalog(catalog) || typeof className !== "string" || typeof buildPath !== "string") {
+    return false;
+  }
+  for (var index = 0; index < catalog.length; index += 1) {
+    if (catalog[index].display_name === className && catalog[index].build_path_ids.indexOf(buildPath) !== -1) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function parsedRequest(payload) {

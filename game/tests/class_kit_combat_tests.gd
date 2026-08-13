@@ -10,9 +10,13 @@ func _init() -> void:
 	_test_mana_cost_cooldown_and_energy_gate_are_server_authoritative()
 	_test_selected_enemy_active_skills_auto_approach_before_casting()
 	_test_ground_active_skill_waits_for_its_hard_cast()
+	_test_client_cannot_complete_a_hard_cast_or_bypass_its_cost()
+	_test_radiant_sanctuary_pulses_after_its_hard_cast()
 	_test_sword_and_shield_loadout_reduces_incoming_damage()
 	_test_qualifying_energy_combines_class_base_and_allocation()
 	_test_iron_tempest_follows_the_caster_at_reduced_speed()
+	_test_iron_rush_stops_before_blocked_terrain()
+	_test_build_paths_affect_weapon_damage_and_attack_speed()
 	_test_barrier_is_composed_capped_and_absorbs_damage()
 	_test_friendly_active_skill_targets_a_selected_ally()
 	_test_each_class_clears_a_basic_solo_pack()
@@ -84,6 +88,22 @@ func _test_ground_active_skill_waits_for_its_hard_cast() -> void:
 		combat.step()
 	_expect(combat.monster_state("monster.1").health < 100, "ground Active Skills apply their impact after the fixed hard-cast time")
 
+func _test_client_cannot_complete_a_hard_cast_or_bypass_its_cost() -> void:
+	var combat := _combat()
+	combat.admit({"character_id": "mage.client", "character_class": "Mage", "build_path": "build.mage.destruction", "authority_generation": 7}, 1)
+	var mana_before: int = combat.character_state("mage.client").mana
+	var cast: Dictionary = combat.receive_input(1, {"sequence": 1, "action_id": "skill.falling_star", "ground": [360.0, 350.0], "cast_complete": true, "authority_generation": 7})
+	_expect(cast.accepted and combat.character_state("mage.client").mana == mana_before - 35 and combat.monster_state("monster.1").health == 140, "the Map Host ignores a client-supplied hard-cast completion")
+
+func _test_radiant_sanctuary_pulses_after_its_hard_cast() -> void:
+	var combat := _combat({"monster_health": 200})
+	combat.admit({"character_id": "cleric.sanctuary", "character_class": "Cleric", "build_path": "build.cleric.support", "authority_generation": 7}, 1)
+	combat.apply_damage("cleric.sanctuary", 50, "test")
+	combat.receive_input(1, {"sequence": 1, "action_id": "skill.radiant_sanctuary", "ground": [360.0, 350.0], "authority_generation": 7})
+	for _step in 50:
+		combat.step()
+	_expect(combat.monster_state("monster.1").health < 200 and combat.character_state("cleric.sanctuary").health > 50, "Radiant Sanctuary repeatedly damages enemies and heals allies after its hard cast")
+
 func _test_sword_and_shield_loadout_reduces_incoming_damage() -> void:
 	var combat := _combat()
 	combat.admit({"character_id": "greatsword", "character_class": "Warrior", "build_path": "build.warrior.greatsword", "authority_generation": 7}, 1)
@@ -109,6 +129,20 @@ func _test_iron_tempest_follows_the_caster_at_reduced_speed() -> void:
 		combat.step()
 	_expect(combat.monster_state("monster.2").health < 100, "Iron Tempest remains caster-centered as the Warrior moves")
 
+func _test_iron_rush_stops_before_blocked_terrain() -> void:
+	var combat := _combat({"blocked_terrain_segments": [[[304.0, 300.0], [304.0, 400.0]]]})
+	combat.admit({"character_id": "warrior.rush", "character_class": "Warrior", "build_path": "build.warrior.greatsword", "authority_generation": 7}, 1, Vector2(300, 350))
+	combat.receive_input(1, {"sequence": 1, "action_id": "skill.iron_rush", "target_id": "monster.1", "authority_generation": 7})
+	_expect(combat.character_state("warrior.rush").position == Vector2(300, 350), "Iron Rush cannot cross blocked terrain")
+
+func _test_build_paths_affect_weapon_damage_and_attack_speed() -> void:
+	var combat := _combat({"pack_size": 2, "monster_health": 500})
+	combat.admit({"character_id": "greatsword", "character_class": "Warrior", "build_path": "build.warrior.greatsword", "authority_generation": 7}, 1)
+	combat.admit({"character_id": "warding", "character_class": "Mage", "build_path": "build.mage.warding", "authority_generation": 7}, 2)
+	_expect(combat.character_state("greatsword").damage_bonus > 0, "Greatsword raises weapon damage contribution")
+	var arcane_bolt: Dictionary = combat.skill_definitions["skill.arcane_bolt"]
+	_expect(ceili(float(arcane_bolt.cooldown_seconds) * AuthoritativeCombat.TICK_RATE * combat.character_state("warding").basic_attack_cooldown_multiplier) < ceili(float(arcane_bolt.cooldown_seconds) * AuthoritativeCombat.TICK_RATE), "Warding Mage gains Agility-driven Basic Attack speed")
+
 func _test_each_class_clears_a_basic_solo_pack() -> void:
 	for class_label in ["Warrior", "Mage", "Cleric"]:
 		var combat := _combat({"pack_size": 3, "monster_health": 40})
@@ -123,7 +157,7 @@ func _test_each_class_clears_a_basic_solo_pack() -> void:
 
 func _combat(overrides: Dictionary = {}) -> RefCounted:
 	var combat = AuthoritativeCombat.new()
-	combat.configure_class_kits({"authority_generation": 7, "monster_health": overrides.get("monster_health", 140), "pack_size": overrides.get("pack_size", 10)})
+	combat.configure_class_kits({"authority_generation": 7, "monster_health": overrides.get("monster_health", 140), "pack_size": overrides.get("pack_size", 10), "blocked_terrain_segments": overrides.get("blocked_terrain_segments", [])})
 	return combat
 
 func _expect(condition: bool, message: String) -> void:
