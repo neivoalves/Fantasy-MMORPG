@@ -138,7 +138,8 @@ func step() -> void:
 				character.position = Vector2(300.0, 390.0)
 				events.append({"type": "character_respawned", "character_id": character_id, "tick": tick})
 			continue
-		character.position += character.input * movement_speed * TICK_SECONDS
+		var speed_multiplier := 0.5 if not character.channels.is_empty() else 1.0
+		character.position += character.input * movement_speed * speed_multiplier * TICK_SECONDS
 		character.mana = mini(character.maximum_mana, character.mana + ceili((4.0 + float(character.energy) * 0.1) * TICK_SECONDS))
 		_process_pending_active(character)
 		_process_basic_attack(character)
@@ -197,28 +198,35 @@ func _cast_active_skill(character: Dictionary, action_id: String, input: Diction
 	if not kit.active_skill_ids.has(action_id):
 		return _rejected("action_unavailable")
 	var skill: Dictionary = skill_definitions[action_id]
-	if character.energy < skill.energy_required:
+	var cast_complete: bool = input.get("cast_complete", false)
+	if not cast_complete and character.energy < skill.energy_required:
 		return _rejected("energy_required")
-	if character.mana < skill.mana_cost:
+	if not cast_complete and character.mana < skill.mana_cost:
 		return _rejected("mana_required")
-	if tick < int(character.cooldowns.get(action_id, 0)):
+	if not cast_complete and tick < int(character.cooldowns.get(action_id, 0)):
 		return _rejected("cooldown_active")
 	if skill.targeting == "selected_enemy" and _selected_target_needs_approach(character, input):
 		character.basic_attack_target_id = ""
 		character.channels.clear()
 		character.pending_active = {"action_id": action_id, "input": input.duplicate(true)}
 		return {"accepted": true, "server_tick": tick, "auto_approaching": true}
-	if tick < int(character.next_action_request_tick):
+	if not cast_complete and tick < int(character.next_action_request_tick):
 		return _rejected("impossible_action_rate")
 	var target = _action_target(character, skill, input)
 	if target == null:
 		return _rejected("target_unavailable")
-	character.next_action_request_tick = tick + 1
-	character.mana -= int(skill.mana_cost)
+	if not cast_complete:
+		character.next_action_request_tick = tick + 1
+		character.mana -= int(skill.mana_cost)
 	character.basic_attack_target_id = ""
 	character.channels.clear()
 	character.pending_active = {}
-	character.cooldowns[action_id] = tick + ceili(float(skill.cooldown_seconds) * TICK_RATE)
+	if not cast_complete:
+		character.cooldowns[action_id] = tick + ceili(float(skill.cooldown_seconds) * TICK_RATE)
+	if skill.has("cast_seconds") and not cast_complete:
+		character.pending_active = {"action_id": action_id, "input": input.duplicate(true), "cast_complete_tick": tick + ceili(float(skill.cast_seconds) * TICK_RATE)}
+		events.append({"type": "active_skill_started", "character_id": character.character_id, "action_id": action_id, "mana_cost": skill.mana_cost, "tick": tick})
+		return {"accepted": true, "server_tick": tick}
 	var hit_count := _apply_skill_effect(character, skill, target)
 	_apply_passive(character, skill, hit_count)
 	events.append({"type": "active_skill_cast", "character_id": character.character_id, "action_id": action_id, "mana_cost": skill.mana_cost, "tick": tick})
@@ -309,6 +317,14 @@ func _process_pending_active(character: Dictionary) -> void:
 	var action_id: String = pending.action_id
 	if not skill_definitions.has(action_id):
 		character.pending_active = {}
+		return
+	if pending.has("cast_complete_tick"):
+		if tick < int(pending.cast_complete_tick):
+			return
+		var completed_input: Dictionary = pending.input.duplicate(true)
+		completed_input.cast_complete = true
+		character.pending_active = {}
+		_cast_active_skill(character, action_id, completed_input)
 		return
 	var target_id := str(pending.input.get("target_id", ""))
 	if not monsters.has(target_id) or monsters[target_id].health <= 0:

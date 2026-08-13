@@ -9,6 +9,7 @@ func _init() -> void:
 	_test_every_approved_active_skill_is_accepted_by_its_class()
 	_test_mana_cost_cooldown_and_energy_gate_are_server_authoritative()
 	_test_selected_enemy_active_skills_auto_approach_before_casting()
+	_test_ground_active_skill_waits_for_its_hard_cast()
 	_test_barrier_is_composed_capped_and_absorbs_damage()
 	_test_friendly_active_skill_targets_a_selected_ally()
 	_test_each_class_clears_a_basic_solo_pack()
@@ -70,6 +71,15 @@ func _test_friendly_active_skill_targets_a_selected_ally() -> void:
 	combat.admit({"character_id": "ally", "character_class": "Cleric", "build_path": "build.cleric.support", "authority_generation": 7}, 2)
 	var cast: Dictionary = combat.receive_input(1, {"sequence": 1, "action_id": "skill.arcane_barrier", "target_character_id": "ally", "authority_generation": 7})
 	_expect(cast.accepted and combat.character_state("ally").barrier > 0, "friendly Active Skills apply their support outcome to the selected ally")
+
+func _test_ground_active_skill_waits_for_its_hard_cast() -> void:
+	var combat := _combat({"monster_health": 100})
+	combat.admit({"character_id": "mage.caster", "character_class": "Mage", "build_path": "build.mage.destruction", "authority_generation": 7}, 1)
+	var cast: Dictionary = combat.receive_input(1, {"sequence": 1, "action_id": "skill.falling_star", "ground": [360.0, 350.0], "authority_generation": 7})
+	_expect(cast.accepted and combat.monster_state("monster.1").health == 100, "ground Active Skills start a hard cast before applying their impact")
+	for _step in 12:
+		combat.step()
+	_expect(combat.monster_state("monster.1").health < 100, "ground Active Skills apply their impact after the fixed hard-cast time")
 
 func _test_each_class_clears_a_basic_solo_pack() -> void:
 	for class_label in ["Warrior", "Mage", "Cleric"]:
