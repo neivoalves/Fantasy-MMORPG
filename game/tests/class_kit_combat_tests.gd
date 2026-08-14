@@ -6,6 +6,7 @@ var failures := 0
 
 func _init() -> void:
 	_test_every_class_has_an_innate_action_five_active_skills_and_passive_trait()
+	_test_every_class_build_choice_is_admissible_and_playable()
 	_test_every_approved_active_skill_is_accepted_by_its_class()
 	_test_every_active_skill_exposes_cost_cooldown_targeting_and_outcome()
 	_test_each_class_basic_attack_has_a_damage_outcome()
@@ -31,6 +32,20 @@ func _test_every_class_has_an_innate_action_five_active_skills_and_passive_trait
 		_expect(not kit.basic_attack_id.is_empty(), "%s has its innate Basic Attack" % class_id)
 		_expect(kit.active_skill_ids.size() == 5, "%s has five Active Skills" % class_id)
 		_expect(not kit.passive_trait_id.is_empty(), "%s has one Passive Trait" % class_id)
+
+func _test_every_class_build_choice_is_admissible_and_playable() -> void:
+	for class_label in ["Warrior", "Mage", "Cleric"]:
+		var class_id := "class.%s" % class_label.to_lower()
+		var kit: Dictionary = _combat().class_kit(class_id)
+		for build_path in kit.build_paths:
+			var combat := _combat()
+			var character_id := "%s.%s.choice" % [class_label.to_lower(), build_path.id]
+			var admitted: Dictionary = combat.admit({"character_id": character_id, "character_class": class_label, "build_path": build_path.id, "authority_generation": 7}, 1)
+			_expect(admitted.accepted, "%s build choice %s is admissible" % [class_label, build_path.id])
+			var state: Dictionary = combat.character_state(character_id)
+			_expect(state.energy == int(kit.base_energy) + int(build_path.allocated_energy) and state.agility == int(kit.base_agility) + int(build_path.allocated_agility), "%s build choice %s applies its Energy and Agility allocation" % [class_label, build_path.id])
+			var cast: Dictionary = combat.receive_input(1, {"sequence": 1, "action_id": kit.active_skill_ids[0], "target_id": "monster.1", "authority_generation": 7})
+			_expect(cast.accepted, "%s build choice %s can use its first Active Skill" % [class_label, build_path.id])
 
 func _test_mana_cost_cooldown_and_energy_gate_are_server_authoritative() -> void:
 	var combat := _combat()
