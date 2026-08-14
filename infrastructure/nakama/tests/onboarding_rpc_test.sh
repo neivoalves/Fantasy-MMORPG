@@ -168,10 +168,10 @@ printf '%s' "${recovery}" | jq --exit-status --arg instance "${instance_two}" '.
 map_authority_rpc "{\"action\":\"redeem_admission\",\"ticket\":\"$(printf '%s' "${recovery}" | jq -r '.ticket')\",\"redemption_operation_id\":\"recover-${run_id}\",\"instance_id\":\"${instance_two}\",\"authority_generation\":3}" | jq --exit-status '.accepted == true and .state == "Admitted" and .admission_kind == "recovery" and .death_loss == false' >/dev/null
 
 target_compatibility="{\"protocol\":\"gameplay.protocol.v1\",\"interface\":\"combat.interface.v1\",\"schema\":\"content.schema.v2\",\"simulation\":\"phase_0.combat.v1\",\"server_content\":\"server_content.v1\",\"display\":\"phase_0.display.cutover\"}"
-cutover=$(map_authority_rpc "{\"action\":\"begin_content_cutover\",\"expected_package_id\":\"${content_package_id}\",\"expected_digest\":\"${content_package_digest}\",\"target_package_id\":\"package.phase_0.combat.v3\",\"target_digest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"target_compatibility\":${target_compatibility},\"target_class_catalog\":${class_catalog}}")
+cutover=$(map_authority_rpc "{\"action\":\"begin_content_cutover\",\"expected_package_id\":\"${content_package_id}\",\"expected_digest\":\"${content_package_digest}\",\"target_package_id\":\"package.phase_0.combat.v4\",\"target_digest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"target_compatibility\":${target_compatibility},\"target_class_catalog\":${class_catalog}}")
 printf '%s' "${cutover}" | jq --exit-status '.accepted == true and .lifecycle == "Maintenance" and (.ended_session_ids | length) >= 1' >/dev/null
 cutover_id=$(printf '%s' "${cutover}" | jq -r '.maintenance_id')
-completed_cutover=$(map_authority_rpc "{\"action\":\"complete_content_cutover\",\"maintenance_id\":\"${cutover_id}\",\"target_package_id\":\"package.phase_0.combat.v3\",\"target_digest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}")
+completed_cutover=$(map_authority_rpc "{\"action\":\"complete_content_cutover\",\"maintenance_id\":\"${cutover_id}\",\"target_package_id\":\"package.phase_0.combat.v4\",\"target_digest\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}")
 printf '%s' "${completed_cutover}" | jq --exit-status '.accepted == true and .lifecycle == "Active" and .migration.status == "Complete"' >/dev/null
 
 bypass_status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
