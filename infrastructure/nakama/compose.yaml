@@ -1,0 +1,55 @@
+name: fantasy-mmorpg-nakama
+
+services:
+  postgres:
+    image: postgres:16.8-alpine
+    environment:
+      POSTGRES_DB: nakama
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env first}
+    volumes:
+      - nakama-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "nakama"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+
+  nakama:
+    image: registry.heroiclabs.com/heroiclabs/nakama:3.37.0
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - >-
+        /nakama/nakama migrate up --database.address postgres:${POSTGRES_PASSWORD:?copy .env.example to .env first}@postgres:5432/nakama
+        && exec /nakama/nakama
+        --name nakama-local
+        --database.address postgres:${POSTGRES_PASSWORD:?copy .env.example to .env first}@postgres:5432/nakama
+        --logger.level INFO
+        --runtime.http_key ${NAKAMA_RUNTIME_HTTP_KEY:?copy .env.example to .env first}
+        --runtime.env FANTASY_ONBOARDING_ENCRYPTION_KEY=${FANTASY_ONBOARDING_ENCRYPTION_KEY:?copy .env.example to .env first}
+        --runtime.env FANTASY_MAP_AUTHORITY_KEY=${FANTASY_MAP_AUTHORITY_KEY:-fantasy-mmorpg-local-map-authority-key}
+        --runtime.env FANTASY_ACTIVE_CONTENT_PACKAGE_ID=${FANTASY_ACTIVE_CONTENT_PACKAGE_ID:-package.phase_0.combat.v2}
+        --runtime.env FANTASY_ACTIVE_CONTENT_PACKAGE_DIGEST=${FANTASY_ACTIVE_CONTENT_PACKAGE_DIGEST:-08fc6a5069acc39e59a6953902d163e730c238df70f7846a70ad1634ea88e161}
+        --session.encryption_key ${NAKAMA_SESSION_ENCRYPTION_KEY:?copy .env.example to .env first}
+        --session.refresh_encryption_key ${NAKAMA_SESSION_REFRESH_ENCRYPTION_KEY:?copy .env.example to .env first}
+        --socket.server_key ${NAKAMA_SOCKET_SERVER_KEY:?copy .env.example to .env first}
+        --console.username ${NAKAMA_CONSOLE_USERNAME:?copy .env.example to .env first}
+        --console.password ${NAKAMA_CONSOLE_PASSWORD:?copy .env.example to .env first}
+        --console.signing_key ${NAKAMA_CONSOLE_SIGNING_KEY:?copy .env.example to .env first}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./modules:/nakama/data/modules
+    ports:
+      - "7349:7349"
+      - "7350:7350"
+      - "7351:7351"
+    healthcheck:
+      test: ["CMD", "/nakama/nakama", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  nakama-postgres:

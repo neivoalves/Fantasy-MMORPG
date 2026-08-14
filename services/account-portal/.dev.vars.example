@@ -1,0 +1,5 @@
+ACCOUNT_PORTAL_ORIGIN=http://127.0.0.1:8787
+NAKAMA_ONBOARDING_URL=http://127.0.0.1:7350/v2/rpc/portal_onboarding?unwrap
+NAKAMA_RUNTIME_HTTP_KEY=fantasy-mmorpg-local-http-key
+RESEND_API_KEY=re_local_development_placeholder
+RESEND_FROM=Fantasy MMORPG <verify@example-game.de>

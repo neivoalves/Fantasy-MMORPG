@@ -1,0 +1,596 @@
+class_name AuthoritativeCombat
+extends RefCounted
+
+const TICK_RATE := 20
+const TICK_SECONDS := 1.0 / TICK_RATE
+
+var authority_active := true
+var authority_generation := 0
+var movement_speed := 240.0
+var character_maximum_health := 100
+var character_maximum_mana := 100
+var monster_health := 140
+var monster_damage := 10
+var monster_attack_range := 48.0
+var monster_attack_cooldown_ticks := 20
+var interest_radius := 400.0
+var barrier_cap_ratio := 0.35
+var blocked_terrain_segments: Array = []
+var tick := 0
+var class_definitions := {}
+var skill_definitions := {}
+var trait_definitions := {}
+var characters := {}
+var peer_character_ids := {}
+var monsters := {}
+var events: Array[Dictionary] = []
+
+func configure(rules: Dictionary) -> void:
+	authority_generation = rules.authority_generation
+	movement_speed = rules.get("movement_speed", movement_speed)
+	character_maximum_health = rules.get("character_maximum_health", character_maximum_health)
+	character_maximum_mana = rules.get("character_maximum_mana", character_maximum_mana)
+	monster_health = rules.get("monster_health", monster_health)
+	monster_damage = rules.get("monster_damage", monster_damage)
+	monster_attack_range = rules.get("monster_attack_range", monster_attack_range)
+	monster_attack_cooldown_ticks = rules.get("monster_attack_cooldown_ticks", monster_attack_cooldown_ticks)
+	interest_radius = rules.get("interest_radius", interest_radius)
+	barrier_cap_ratio = rules.get("barrier_cap_ratio", barrier_cap_ratio)
+	blocked_terrain_segments = rules.get("blocked_terrain_segments", blocked_terrain_segments)
+	class_definitions = _definitions_by_id(rules.get("class_definitions", []))
+	skill_definitions = _definitions_by_id(rules.get("skill_definitions", []))
+	trait_definitions = _definitions_by_id(rules.get("trait_definitions", []))
+	if class_definitions.is_empty():
+		_configure_legacy_basic_attack(rules)
+	_spawn_pack(rules.get("pack_size", 10))
+
+func configure_class_kits(overrides: Dictionary = {}) -> void:
+	var admission := ContentPackage.admit_from_file("res://content/packages/phase_0_combat.json", "phase_0.combat.v1")
+	if not admission.accepted:
+		push_error("Class-kit Content Package rejected: %s" % admission.reason)
+		return
+	var package: Dictionary = admission.authoritative.package
+	configure({
+		"authority_generation": overrides.get("authority_generation", 1),
+		"movement_speed": 240.0,
+		"character_maximum_health": 100,
+		"character_maximum_mana": 100,
+		"monster_health": overrides.get("monster_health", package.definitions.monsters[0].maximum_health),
+		"monster_damage": overrides.get("monster_damage", 10),
+		"monster_attack_range": 48.0,
+		"monster_attack_cooldown_ticks": TICK_RATE,
+		"pack_size": overrides.get("pack_size", 10),
+		"interest_radius": 400.0,
+		"barrier_cap_ratio": package.definitions.maps[0].barrier_cap_ratio,
+		"blocked_terrain_segments": overrides.get("blocked_terrain_segments", package.definitions.maps[0].blocked_terrain_segments),
+		"class_definitions": package.definitions.classes,
+		"skill_definitions": package.definitions.skills,
+		"trait_definitions": package.definitions.traits
+	})
+
+func class_kit(class_id: String) -> Dictionary:
+	return class_definitions.get(class_id, {})
+
+func admit(admission: Dictionary, peer_id: int, spawn_position := Vector2(300.0, 390.0)) -> Dictionary:
+	if not authority_active or admission.get("authority_generation") != authority_generation:
+		return _rejected("authority_stale")
+	var character_id: String = admission.get("character_id", "")
+	if character_id.is_empty() or peer_character_ids.has(peer_id) or characters.has(character_id):
+		return _rejected("admission_invalid")
+	var class_id := _class_id_for(admission.get("character_class", "Mage"))
+	if not class_definitions.has(class_id):
+		return _rejected("class_unavailable")
+	var kit: Dictionary = class_definitions[class_id]
+	var build_path := _build_path(kit, str(admission.get("build_path", "")))
+	if build_path.is_empty():
+		return _rejected("build_unavailable")
+	var energy := int(kit.base_energy) + int(build_path.allocated_energy)
+	var agility := int(kit.base_agility) + int(build_path.allocated_agility)
+	var maximum_mana := 50 + energy * 2
+	var available_skill_ids: Array = admission.get("available_skill_ids", kit.active_skill_ids)
+	if not (available_skill_ids is Array) or (available_skill_ids.is_empty() and not kit.active_skill_ids.is_empty()):
+		return _rejected("skill_access_unavailable")
+	var learned_skill_ids: Array = admission.get("learned_skill_ids", available_skill_ids)
+	if not (learned_skill_ids is Array):
+		return _rejected("skill_access_invalid")
+	for skill_id in available_skill_ids:
+		if not kit.active_skill_ids.has(skill_id):
+			return _rejected("skill_access_invalid")
+	characters[character_id] = {
+		"character_id": character_id, "class_id": class_id, "position": spawn_position,
+		"health": character_maximum_health, "maximum_health": character_maximum_health,
+		"mana": maximum_mana, "maximum_mana": maximum_mana,
+		"energy": energy, "agility": agility, "melee_reach_bonus": float(build_path.get("melee_reach_bonus", 0)), "incoming_damage_reduction": float(build_path.get("incoming_damage_reduction", 0)),
+		"damage_bonus": float(build_path.get("damage_bonus", 0)), "basic_attack_cooldown_multiplier": float(build_path.get("basic_attack_cooldown_multiplier", 1)),
+		"available_skill_ids": available_skill_ids.duplicate(), "learned_skill_ids": learned_skill_ids.duplicate(),
+		"skill_book_records": admission.get("skill_book_records", []).duplicate(true),
+		"input": Vector2.ZERO, "last_sequence": -1, "next_action_request_tick": 0,
+		"cooldowns": {}, "basic_attack_target_id": "", "dead_until_tick": 0,
+		"barrier_contributions": {}, "effects": {}, "channels": [], "pending_active": {}
+	}
+	peer_character_ids[peer_id] = character_id
+	return {"accepted": true, "character_id": character_id, "class_id": class_id, "active_skill_ids": kit.active_skill_ids, "available_skill_ids": available_skill_ids, "learned_skill_ids": learned_skill_ids, "skill_book_records": characters[character_id].skill_book_records, "tick": tick}
+
+func update_skill_access(character_id: String, available_skill_ids: Array, learned_skill_ids: Array = []) -> Dictionary:
+	if not characters.has(character_id):
+		return _rejected("character_unavailable")
+	var character: Dictionary = characters[character_id]
+	var kit: Dictionary = class_definitions.get(character.class_id, {})
+	for skill_id in available_skill_ids:
+		if not kit.get("active_skill_ids", []).has(skill_id):
+			return _rejected("skill_access_invalid")
+	for skill_id in learned_skill_ids:
+		if not kit.get("active_skill_ids", []).has(skill_id):
+			return _rejected("skill_access_invalid")
+	character.available_skill_ids = available_skill_ids.duplicate()
+	if not learned_skill_ids.is_empty():
+		character.learned_skill_ids = learned_skill_ids.duplicate()
+	return {"accepted": true, "available_skill_ids": character.available_skill_ids}
+
+func remove_peer(peer_id: int) -> void:
+	if peer_character_ids.has(peer_id):
+		characters.erase(peer_character_ids[peer_id])
+		peer_character_ids.erase(peer_id)
+
+func receive_input(peer_id: int, input: Dictionary) -> Dictionary:
+	if not authority_active:
+		return _rejected("authority_stale")
+	if not peer_character_ids.has(peer_id):
+		return _rejected("not_admitted")
+	if input.get("authority_generation") != authority_generation:
+		return _rejected("authority_stale")
+	var character: Dictionary = characters[peer_character_ids[peer_id]]
+	var raw_sequence = input.get("sequence")
+	if not (raw_sequence is int or raw_sequence is float) or int(raw_sequence) != raw_sequence:
+		return _rejected("input_out_of_order")
+	if int(raw_sequence) <= character.last_sequence:
+		return _rejected("input_out_of_order")
+	var move = _input_vector(input.get("move", [0.0, 0.0]))
+	if move == null:
+		return _rejected("impossible_movement")
+	character.last_sequence = int(raw_sequence)
+	character.input = move
+	if input.has("basic_attack_target_id"):
+		return _begin_basic_attack(character, str(input.basic_attack_target_id))
+	if input.has("action_id"):
+		return _cast_active_skill(character, str(input.action_id), input)
+	return {"accepted": true, "server_tick": tick}
+
+func step() -> void:
+	if not authority_active:
+		return
+	tick += 1
+	for character_id in characters:
+		var character: Dictionary = characters[character_id]
+		_expire_character_state(character)
+		if character.health <= 0:
+			if tick >= character.dead_until_tick:
+				character.health = character.maximum_health
+				character.mana = character.maximum_mana
+				character.position = Vector2(300.0, 390.0)
+				events.append({"type": "character_respawned", "character_id": character_id, "tick": tick})
+			continue
+		var speed_multiplier := 0.5 if not character.channels.is_empty() else 1.0
+		character.position += character.input * movement_speed * speed_multiplier * TICK_SECONDS
+		character.mana = mini(character.maximum_mana, character.mana + ceili((4.0 + float(character.energy) * 0.1) * TICK_SECONDS))
+		_process_pending_active(character)
+		_process_basic_attack(character)
+		_process_channels(character)
+	_process_monster_attacks()
+
+func character_state(character_id: String) -> Dictionary:
+	var state: Dictionary = characters.get(character_id, {})
+	if state.is_empty():
+		return {}
+	var copy := state.duplicate(true)
+	copy.barrier = _barrier_value(state)
+	return copy
+
+func monster_state(monster_id: String) -> Dictionary:
+	return monsters.get(monster_id, {})
+
+func skill_book_reward(character_id: String, monster_id: String, defeat_tick := -1) -> Dictionary:
+	if not characters.has(character_id):
+		return {}
+	var character: Dictionary = characters[character_id]
+	var kit: Dictionary = class_definitions.get(character.class_id, {})
+	for skill_id in kit.get("dropped_active_skill_ids", []):
+		if not character.get("learned_skill_ids", []).has(skill_id):
+			return {"skill_id": skill_id, "skill_book_id": "skill-book:%s:%s:%s:%s" % [character_id, monster_id, skill_id, defeat_tick]}
+	return {}
+
+func living_monster_count() -> int:
+	var count := 0
+	for monster in monsters.values():
+		if monster.health > 0:
+			count += 1
+	return count
+
+func apply_damage(character_id: String, amount: int, source := "") -> void:
+	if characters.has(character_id):
+		_apply_damage_to_character(characters[character_id], amount, source)
+
+func snapshot_for_peer(peer_id: int) -> Dictionary:
+	if not peer_character_ids.has(peer_id):
+		return {"tick": tick, "characters": [], "monsters": []}
+	var observer: Dictionary = characters[peer_character_ids[peer_id]]
+	var character_snapshots: Array[Dictionary] = []
+	var monster_snapshots: Array[Dictionary] = []
+	for character in characters.values():
+		if character.character_id == observer.character_id or observer.position.distance_to(character.position) <= interest_radius:
+			character_snapshots.append(_character_snapshot(character))
+	for monster in monsters.values():
+		if observer.position.distance_to(monster.position) <= interest_radius:
+			monster_snapshots.append(_monster_snapshot(monster))
+	return {"tick": tick, "characters": character_snapshots, "monsters": monster_snapshots}
+
+func _begin_basic_attack(character: Dictionary, target_id: String) -> Dictionary:
+	if not monsters.has(target_id) or monsters[target_id].health <= 0:
+		return _rejected("target_unavailable")
+	if tick < int(character.next_action_request_tick):
+		return _rejected("impossible_action_rate")
+	character.next_action_request_tick = tick + 1
+	character.channels.clear()
+	character.pending_active = {}
+	character.basic_attack_target_id = target_id
+	return {"accepted": true, "server_tick": tick}
+
+func _cast_active_skill(character: Dictionary, action_id: String, input: Dictionary, server_cast_complete := false) -> Dictionary:
+	var kit: Dictionary = class_definitions[character.class_id]
+	if not kit.active_skill_ids.has(action_id) or not character.get("available_skill_ids", kit.active_skill_ids).has(action_id):
+		return _rejected("action_unavailable")
+	var skill: Dictionary = skill_definitions[action_id]
+	var cast_complete: bool = server_cast_complete
+	if not cast_complete and character.energy < skill.energy_required:
+		return _rejected("energy_required")
+	if not cast_complete and character.mana < skill.mana_cost:
+		return _rejected("mana_required")
+	if not cast_complete and tick < int(character.cooldowns.get(action_id, 0)):
+		return _rejected("cooldown_active")
+	if skill.targeting == "selected_enemy" and _selected_target_needs_approach(character, input):
+		character.basic_attack_target_id = ""
+		character.channels.clear()
+		character.pending_active = {"action_id": action_id, "input": input.duplicate(true)}
+		return {"accepted": true, "server_tick": tick, "auto_approaching": true}
+	if not cast_complete and tick < int(character.next_action_request_tick):
+		return _rejected("impossible_action_rate")
+	var target = _action_target(character, skill, input)
+	if target == null:
+		return _rejected("target_unavailable")
+	if not cast_complete:
+		character.next_action_request_tick = tick + 1
+		character.mana -= int(skill.mana_cost)
+	character.basic_attack_target_id = ""
+	character.channels.clear()
+	character.pending_active = {}
+	if not cast_complete:
+		character.cooldowns[action_id] = tick + ceili(float(skill.cooldown_seconds) * TICK_RATE)
+	if skill.has("cast_seconds") and not cast_complete:
+		character.pending_active = {"action_id": action_id, "input": input.duplicate(true), "cast_complete_tick": tick + ceili(float(skill.cast_seconds) * TICK_RATE)}
+		events.append({"type": "active_skill_started", "character_id": character.character_id, "action_id": action_id, "mana_cost": skill.mana_cost, "tick": tick})
+		return {"accepted": true, "server_tick": tick}
+	var hit_count := _apply_skill_effect(character, skill, target)
+	_apply_passive(character, skill, hit_count)
+	events.append({"type": "active_skill_cast", "character_id": character.character_id, "action_id": action_id, "mana_cost": skill.mana_cost, "tick": tick})
+	return {"accepted": true, "server_tick": tick}
+
+func _action_target(character: Dictionary, skill: Dictionary, input: Dictionary):
+	match skill.targeting:
+		"selected_enemy":
+			var target_id := str(input.get("target_id", ""))
+			if not monsters.has(target_id) or monsters[target_id].health <= 0 or character.position.distance_to(monsters[target_id].position) > _skill_range(character, skill):
+				return null
+			return monsters[target_id]
+		"ground":
+			var ground = _input_point(input.get("ground", []))
+			if ground == null or character.position.distance_to(ground) > _skill_range(character, skill):
+				return null
+			return {"position": ground}
+		"self":
+			return character
+		"friendly":
+			var target_character_id := str(input.get("target_character_id", character.character_id))
+			if not characters.has(target_character_id) or character.position.distance_to(characters[target_character_id].position) > _skill_range(character, skill):
+				return null
+			return characters[target_character_id]
+	return null
+
+func _apply_skill_effect(character: Dictionary, skill: Dictionary, target: Dictionary) -> int:
+	match skill.effect:
+		"charge":
+			var target_position: Vector2 = target.position
+			var destination: Vector2 = target_position - character.position.direction_to(target_position) * minf(52.0, character.position.distance_to(target_position))
+			if _charge_crosses_blocked_terrain(character.position, destination):
+				return 0
+			character.position = destination
+			return _damage_monster(target, _scaled_damage(character, skill), character.character_id)
+		"damage_target":
+			return _damage_monster(target, _scaled_damage(character, skill), character.character_id)
+		"damage_line":
+			return _damage_monsters_along_line(character.position, target.position, float(skill.get("radius", 1)), _scaled_damage(character, skill), character.character_id)
+		"damage_area":
+			var origin: Vector2 = target.position
+			return _damage_monsters_in_radius(origin, float(skill.get("radius", 1)), _scaled_damage(character, skill), character.character_id)
+		"damage_chain":
+			return _damage_chain(target, float(skill.radius), int(skill.chain_count), _scaled_damage(character, skill), character.character_id)
+		"channel_damage_area":
+			character.channels.append({"skill": skill, "until_tick": tick + ceili(float(skill.duration_seconds) * TICK_RATE), "next_tick": tick, "origin": character.position})
+			return 0
+		"damage_reduction":
+			character.effects[skill.id] = {"until_tick": tick + ceili(float(skill.duration_seconds) * TICK_RATE), "damage_reduction": skill.damage_reduction}
+			return 0
+		"barrier":
+			_add_barrier(target, "%s:%s" % [character.character_id, skill.id], _barrier_amount(character, skill), float(skill.duration_seconds))
+			return 0
+		"heal":
+			return _heal_character(target, _heal_amount(character, skill), character, skill)
+		"damage_buff":
+			var bonus := float(skill.damage_bonus) + float(skill.get("energy_damage_bonus_scale", 0.0)) * float(character.energy)
+			for candidate in characters.values():
+				if candidate.health > 0 and candidate.position.distance_to(character.position) <= float(skill.range):
+					candidate.effects["%s:%s" % [character.character_id, skill.id]] = {"until_tick": tick + ceili(float(skill.duration_seconds) * TICK_RATE), "damage_bonus": bonus}
+			return 0
+		"sanctuary":
+			character.channels.append({"skill": skill, "until_tick": tick + ceili(float(skill.duration_seconds) * TICK_RATE), "next_tick": tick, "origin": target.position})
+			return 0
+	return 0
+
+func _process_basic_attack(character: Dictionary) -> void:
+	var target_id: String = character.basic_attack_target_id
+	if target_id.is_empty() or not monsters.has(target_id) or monsters[target_id].health <= 0:
+		character.basic_attack_target_id = ""
+		return
+	var skill: Dictionary = skill_definitions[class_definitions[character.class_id].basic_attack_id]
+	var monster: Dictionary = monsters[target_id]
+	if character.position.distance_to(monster.position) > _skill_range(character, skill):
+		if character.input == Vector2.ZERO:
+			character.position += character.position.direction_to(monster.position) * movement_speed * TICK_SECONDS
+		return
+	if tick < int(character.cooldowns.get(skill.id, 0)):
+		return
+	character.cooldowns[skill.id] = tick + ceili(float(skill.cooldown_seconds) * TICK_RATE * float(character.basic_attack_cooldown_multiplier))
+	_damage_monster(monster, _scaled_damage(character, skill), character.character_id)
+
+func _process_pending_active(character: Dictionary) -> void:
+	var pending: Dictionary = character.pending_active
+	if pending.is_empty():
+		return
+	var action_id: String = pending.action_id
+	if not skill_definitions.has(action_id):
+		character.pending_active = {}
+		return
+	if pending.has("cast_complete_tick"):
+		if tick < int(pending.cast_complete_tick):
+			return
+		var completed_input: Dictionary = pending.input.duplicate(true)
+		character.pending_active = {}
+		_cast_active_skill(character, action_id, completed_input, true)
+		return
+	var target_id := str(pending.input.get("target_id", ""))
+	if not monsters.has(target_id) or monsters[target_id].health <= 0:
+		character.pending_active = {}
+		return
+	var target: Dictionary = monsters[target_id]
+	if character.position.distance_to(target.position) > _skill_range(character, skill_definitions[action_id]):
+		if character.input == Vector2.ZERO:
+			character.position += character.position.direction_to(target.position) * movement_speed * TICK_SECONDS
+		return
+	_cast_active_skill(character, action_id, pending.input)
+
+func _process_channels(character: Dictionary) -> void:
+	for channel in character.channels.duplicate():
+		if tick >= int(channel.until_tick):
+			character.channels.erase(channel)
+			continue
+		if tick >= int(channel.next_tick):
+			var origin: Vector2 = character.position if channel.skill.effect == "channel_damage_area" else channel.origin
+			_damage_monsters_in_radius(origin, float(channel.skill.radius), _scaled_damage(character, channel.skill), character.character_id)
+			if channel.skill.effect == "sanctuary":
+				for candidate in characters.values():
+					if candidate.position.distance_to(origin) <= float(channel.skill.radius):
+						_heal_character(candidate, _heal_amount(character, channel.skill), character, channel.skill)
+			channel.next_tick = tick + ceili(float(channel.skill.tick_seconds) * TICK_RATE)
+
+func _process_monster_attacks() -> void:
+	for monster in monsters.values():
+		if monster.health <= 0 or tick < int(monster.next_attack_tick):
+			continue
+		var target := _nearest_living_character(monster.position)
+		if target.is_empty() or monster.position.distance_to(target.position) > monster_attack_range:
+			continue
+		monster.next_attack_tick = tick + monster_attack_cooldown_ticks
+		_apply_damage_to_character(target, monster_damage, monster.monster_id)
+
+func _damage_monster(monster: Dictionary, damage: int, character_id: String) -> int:
+	if monster.health <= 0:
+		return 0
+	monster.health = max(0, int(monster.health) - damage)
+	events.append({"type": "skill_hit", "character_id": character_id, "monster_id": monster.monster_id, "damage": damage, "tick": tick})
+	if monster.health == 0:
+		events.append({"type": "monster_defeated", "character_id": character_id, "monster_id": monster.monster_id, "tick": tick})
+	return 1
+
+func _damage_monsters_in_radius(origin: Vector2, radius: float, damage: int, character_id: String) -> int:
+	var hits := 0
+	for monster in monsters.values():
+		if monster.health > 0 and monster.position.distance_to(origin) <= radius:
+			hits += _damage_monster(monster, damage, character_id)
+	return hits
+
+func _damage_monsters_along_line(start: Vector2, end: Vector2, half_width: float, damage: int, character_id: String) -> int:
+	var hits := 0
+	for monster in monsters.values():
+		if monster.health > 0 and Geometry2D.get_closest_point_to_segment(monster.position, start, end).distance_to(monster.position) <= half_width:
+			hits += _damage_monster(monster, damage, character_id)
+	return hits
+
+func _damage_chain(first: Dictionary, radius: float, count: int, damage: int, character_id: String) -> int:
+	var hit_ids := [first.monster_id]
+	var hits := _damage_monster(first, damage, character_id)
+	while hit_ids.size() < count:
+		var origin: Vector2 = monsters[hit_ids.back()].position
+		var chained_monster := {}
+		for monster in monsters.values():
+			if monster.health > 0 and not hit_ids.has(monster.monster_id) and origin.distance_to(monster.position) <= radius:
+				chained_monster = monster
+				break
+		if chained_monster.is_empty():
+			break
+		hit_ids.append(chained_monster.monster_id)
+		hits += _damage_monster(chained_monster, damage, character_id)
+	return hits
+
+func _apply_passive(character: Dictionary, skill: Dictionary, hit_count: int) -> void:
+	if hit_count < 3:
+		return
+	var passive_trait: Dictionary = trait_definitions.get(class_definitions[character.class_id].passive_trait_id, {})
+	if passive_trait.is_empty():
+		return
+	if passive_trait.effect == "three_hit_mana_refund":
+		character.mana = mini(character.maximum_mana, character.mana + int(passive_trait.mana_refund))
+	elif passive_trait.effect == "three_hit_vigor":
+		if tick < int(character.cooldowns.get(passive_trait.id, 0)):
+			return
+		character.cooldowns[passive_trait.id] = tick + ceili(float(passive_trait.internal_cooldown_seconds) * TICK_RATE)
+		character.maximum_health = character_maximum_health + int(passive_trait.health_bonus)
+		character.health = mini(character.maximum_health, character.health + int(passive_trait.heal))
+		character.effects[passive_trait.id] = {"until_tick": tick + ceili(float(passive_trait.duration_seconds) * TICK_RATE), "health_bonus": passive_trait.health_bonus}
+
+func _heal_character(target: Dictionary, amount: int, caster: Dictionary, skill: Dictionary) -> int:
+	var missing := int(target.maximum_health) - int(target.health)
+	var restored := mini(missing, amount)
+	target.health += restored
+	var overheal := amount - restored
+	var passive_trait: Dictionary = trait_definitions.get(class_definitions[caster.class_id].passive_trait_id, {})
+	if overheal > 0 and passive_trait.get("effect") == "overheal_barrier":
+		_add_barrier(target, "%s:%s" % [caster.character_id, passive_trait.id], overheal, float(passive_trait.duration_seconds))
+	events.append({"type": "healed", "character_id": target.character_id, "amount": restored, "tick": tick})
+	return 0
+
+func _add_barrier(target: Dictionary, contribution_id: String, amount: int, duration_seconds: float) -> void:
+	var current := _barrier_value(target)
+	var existing: Dictionary = target.barrier_contributions.get(contribution_id, {})
+	current -= int(existing.get("amount", 0))
+	var capped := mini(amount, maxi(0, int(floor(float(target.maximum_health) * barrier_cap_ratio)) - current))
+	target.barrier_contributions[contribution_id] = {"amount": capped, "until_tick": tick + ceili(duration_seconds * TICK_RATE)}
+
+func _apply_damage_to_character(character: Dictionary, amount: int, source: String) -> void:
+	var reduced := float(amount) * (1.0 - float(character.get("incoming_damage_reduction", 0.0)))
+	for effect in character.effects.values():
+		if effect.has("damage_reduction"):
+			reduced *= 1.0 - float(effect.damage_reduction)
+	var remaining := maxi(0, ceili(reduced))
+	for contribution_id in character.barrier_contributions.keys():
+		if remaining <= 0:
+			break
+		var contribution: Dictionary = character.barrier_contributions[contribution_id]
+		var absorbed := mini(remaining, int(contribution.amount))
+		contribution.amount -= absorbed
+		remaining -= absorbed
+		if contribution.amount <= 0:
+			character.barrier_contributions.erase(contribution_id)
+	character.health = maxi(0, int(character.health) - remaining)
+	events.append({"type": "monster_hit", "monster_id": source, "character_id": character.character_id, "damage": amount, "tick": tick})
+	if character.health == 0:
+		character.dead_until_tick = tick + TICK_RATE
+		character.basic_attack_target_id = ""
+
+func _expire_character_state(character: Dictionary) -> void:
+	for contribution_id in character.barrier_contributions.keys():
+		if tick >= int(character.barrier_contributions[contribution_id].until_tick):
+			character.barrier_contributions.erase(contribution_id)
+	for effect_id in character.effects.keys():
+		if tick >= int(character.effects[effect_id].until_tick):
+			var effect: Dictionary = character.effects[effect_id]
+			if effect.has("health_bonus"):
+				character.maximum_health = character_maximum_health
+				character.health = mini(character.health, character.maximum_health)
+			character.effects.erase(effect_id)
+
+func _barrier_value(character: Dictionary) -> int:
+	var total := 0
+	for contribution in character.barrier_contributions.values():
+		total += int(contribution.amount)
+	return total
+
+func _scaled_damage(character: Dictionary, skill: Dictionary) -> int:
+	var damage := (float(skill.damage) + float(skill.get("energy_scale", 0.0)) * float(character.energy) + float(skill.get("agility_scale", 0.0)) * float(character.agility)) * (1.0 + float(character.get("damage_bonus", 0.0)))
+	for effect in character.effects.values():
+		damage *= 1.0 + float(effect.get("damage_bonus", 0.0))
+	return ceili(damage)
+
+func _heal_amount(character: Dictionary, skill: Dictionary) -> int:
+	return ceili(float(skill.get("heal", 0)) + float(skill.get("energy_scale", 0.0)) * float(character.energy))
+
+func _barrier_amount(character: Dictionary, skill: Dictionary) -> int:
+	return ceili(float(skill.get("barrier_base", 0)) + float(skill.get("barrier_energy_scale", 0.0)) * float(character.energy) + float(skill.get("barrier_agility_scale", 0.0)) * float(character.agility))
+
+func _nearest_living_character(origin: Vector2) -> Dictionary:
+	var nearest := {}
+	var nearest_distance := INF
+	for character in characters.values():
+		if character.health > 0 and origin.distance_to(character.position) < nearest_distance:
+			nearest = character
+			nearest_distance = origin.distance_to(character.position)
+	return nearest
+
+func _spawn_pack(pack_size: int) -> void:
+	for index in pack_size:
+		var monster_id := "monster.%d" % (index + 1)
+		monsters[monster_id] = {"monster_id": monster_id, "position": Vector2(360.0 + (index % 5) * 42.0, 350.0 + (index / 5) * 44.0), "health": monster_health, "maximum_health": monster_health, "next_attack_tick": 0}
+
+func _definitions_by_id(definitions: Array) -> Dictionary:
+	var by_id := {}
+	for definition in definitions:
+		by_id[definition.id] = definition
+	return by_id
+
+func _class_id_for(value: String) -> String:
+	return value if value.begins_with("class.") else "class.%s" % value.to_lower()
+
+func _build_path(kit: Dictionary, build_path_id: String) -> Dictionary:
+	for build_path in kit.get("build_paths", []):
+		if build_path.id == build_path_id:
+			return build_path
+	return kit.get("build_paths", [])[0] if build_path_id.is_empty() and not kit.get("build_paths", []).is_empty() else {}
+
+func _skill_range(character: Dictionary, skill: Dictionary) -> float:
+	return float(skill.range) + float(character.get("melee_reach_bonus", 0)) if float(skill.range) <= 100 else float(skill.range)
+
+func _configure_legacy_basic_attack(rules: Dictionary) -> void:
+	var skill := {"id": "skill.arcane_bolt", "kind": "Basic Attack", "targeting": "selected_enemy", "effect": "damage_target", "damage": rules.get("basic_damage", 54), "range": rules.get("basic_range", 64.0), "cooldown_seconds": float(rules.get("basic_cooldown_ticks", 7)) / TICK_RATE}
+	skill_definitions[skill.id] = skill
+	class_definitions["class.mage"] = {"id": "class.mage", "basic_attack_id": skill.id, "active_skill_ids": [], "passive_trait_id": "", "base_energy": 20, "base_agility": 20, "build_paths": [{"id": "build.mage.legacy", "allocated_energy": 0, "allocated_agility": 0}]}
+
+func _input_vector(value) -> Variant:
+	if not (value is Array) or value.size() != 2 or not (value[0] is float or value[0] is int) or not (value[1] is float or value[1] is int):
+		return null
+	var move := Vector2(float(value[0]), float(value[1]))
+	return move if move.length() <= 1.001 else null
+
+func _input_point(value) -> Variant:
+	if not (value is Array) or value.size() != 2 or not (value[0] is float or value[0] is int) or not (value[1] is float or value[1] is int):
+		return null
+	return Vector2(float(value[0]), float(value[1]))
+
+func _selected_target_needs_approach(character: Dictionary, input: Dictionary) -> bool:
+	var target_id := str(input.get("target_id", ""))
+	if not monsters.has(target_id) or monsters[target_id].health <= 0:
+		return false
+	return character.position.distance_to(monsters[target_id].position) > _skill_range(character, skill_definitions[str(input.action_id)])
+
+func _charge_crosses_blocked_terrain(start: Vector2, destination: Vector2) -> bool:
+	for segment in blocked_terrain_segments:
+		if segment is Array and segment.size() == 2 and segment[0] is Array and segment[1] is Array and segment[0].size() == 2 and segment[1].size() == 2:
+			if Geometry2D.segment_intersects_segment(start, destination, _input_point(segment[0]), _input_point(segment[1])) != null:
+				return true
+	return false
+
+func _character_snapshot(character: Dictionary) -> Dictionary:
+	return {"character_id": character.character_id, "position": [character.position.x, character.position.y], "health": character.health, "maximum_health": character.maximum_health, "mana": character.mana, "maximum_mana": character.maximum_mana, "barrier": _barrier_value(character)}
+
+func _monster_snapshot(monster: Dictionary) -> Dictionary:
+	return {"monster_id": monster.monster_id, "position": [monster.position.x, monster.position.y], "health": monster.health, "maximum_health": monster.maximum_health}
+
+func _rejected(reason: String) -> Dictionary:
+	return {"accepted": false, "reason": reason}
