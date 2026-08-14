@@ -7,6 +7,7 @@ var failures := 0
 func _init() -> void:
 	_test_every_class_has_an_innate_action_five_active_skills_and_passive_trait()
 	_test_every_approved_active_skill_is_accepted_by_its_class()
+	_test_every_active_skill_exposes_cost_cooldown_targeting_and_outcome()
 	_test_each_class_basic_attack_has_a_damage_outcome()
 	_test_mana_cost_cooldown_and_energy_gate_are_server_authoritative()
 	_test_selected_enemy_active_skills_auto_approach_before_casting()
@@ -52,6 +53,48 @@ func _test_every_approved_active_skill_is_accepted_by_its_class() -> void:
 			combat.admit({"character_id": "%s.%s" % [class_id, action_id], "character_class": class_label, "build_path": "build.%s.%s" % [class_label.to_lower(), "greatsword" if class_label == "Warrior" else "destruction" if class_label == "Mage" else "support"], "authority_generation": 7}, 1)
 			var cast: Dictionary = combat.receive_input(1, {"sequence": 1, "action_id": action_id, "target_id": "monster.1", "target_character_id": "%s.%s" % [class_id, action_id], "ground": [360.0, 350.0], "authority_generation": 7})
 			_expect(cast.accepted, "%s is playable through its owning class" % action_id)
+
+func _test_every_active_skill_exposes_cost_cooldown_targeting_and_outcome() -> void:
+	for class_label in ["Warrior", "Mage", "Cleric"]:
+		var class_id := "class.%s" % class_label.to_lower()
+		var build_path := "build.%s.%s" % [class_label.to_lower(), "greatsword" if class_label == "Warrior" else "destruction" if class_label == "Mage" else "support"]
+		for action_id in _combat().class_kit(class_id).active_skill_ids:
+			var combat := _combat({"monster_health": 200, "pack_size": 3, "monster_damage": 0})
+			var character_id := "%s.%s.contract" % [class_label.to_lower(), action_id]
+			combat.admit({"character_id": character_id, "character_class": class_label, "build_path": build_path, "authority_generation": 7}, 1)
+			var skill: Dictionary = combat.skill_definitions[action_id]
+			if skill.targeting == "friendly":
+				combat.apply_damage(character_id, 30, "test")
+			var before_mana: int = combat.character_state(character_id).mana
+			var input := {"sequence": 1, "action_id": action_id, "target_id": "monster.1", "target_character_id": character_id, "ground": [360.0, 350.0], "authority_generation": 7}
+			var cast: Dictionary = combat.receive_input(1, input)
+			_expect(cast.accepted, "%s %s accepts its authored target contract" % [class_label, action_id])
+			var passive_refund := 0
+			var passive: Dictionary = combat.trait_definitions.get(combat.class_kit(class_id).passive_trait_id, {})
+			if passive.get("effect") == "three_hit_mana_refund":
+				passive_refund = int(passive.get("mana_refund", 0))
+			_expect(combat.character_state(character_id).mana <= before_mana - maxi(0, int(skill.mana_cost) - passive_refund), "%s %s spends its fixed Mana cost before any authored passive refund" % [class_label, action_id])
+			_expect(int(combat.character_state(character_id).cooldowns.get(action_id, 0)) > combat.tick, "%s %s establishes its cooldown" % [class_label, action_id])
+			_expect(combat.receive_input(1, {"sequence": 2, "action_id": action_id, "target_id": "monster.1", "target_character_id": character_id, "ground": [360.0, 350.0], "authority_generation": 7}).reason == "cooldown_active", "%s %s rejects a cooldown recast" % [class_label, action_id])
+			for _step in 20:
+				combat.step()
+			_expect(_skill_outcome_visible(combat, character_id, action_id, skill), "%s %s produces its authored damage or support outcome" % [class_label, action_id])
+
+func _skill_outcome_visible(combat: RefCounted, character_id: String, action_id: String, skill: Dictionary) -> bool:
+	var state: Dictionary = combat.character_state(character_id)
+	match skill.effect:
+		"barrier":
+			return state.barrier > 0
+		"heal":
+			return state.health > state.maximum_health - 30
+		"damage_reduction":
+			return not state.effects.is_empty()
+		"damage_buff":
+			return not state.effects.is_empty()
+		"channel_damage_area", "sanctuary":
+			return combat.monster_state("monster.1").health < combat.monster_state("monster.1").maximum_health
+		_:
+			return combat.monster_state("monster.1").health < combat.monster_state("monster.1").maximum_health
 
 func _test_each_class_basic_attack_has_a_damage_outcome() -> void:
 	for class_label in ["Warrior", "Mage", "Cleric"]:
