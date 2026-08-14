@@ -4,6 +4,7 @@ extends RefCounted
 const TICK_RATE := 20
 const TICK_SECONDS := 1.0 / TICK_RATE
 const JourneyProgression = preload("res://online/journey_progression.gd")
+const GroundDrops = preload("res://online/ground_drops.gd")
 
 var authority_active := true
 var authority_generation := 0
@@ -21,11 +22,13 @@ var tick := 0
 var class_definitions := {}
 var skill_definitions := {}
 var trait_definitions := {}
+var equipment_definitions := {}
 var characters := {}
 var peer_character_ids := {}
 var monsters := {}
 var events: Array[Dictionary] = []
 var journey := JourneyProgression.new()
+var ground_drops := GroundDrops.new()
 var spawn_region_rotation := 0
 
 func configure(rules: Dictionary) -> void:
@@ -45,6 +48,7 @@ func configure(rules: Dictionary) -> void:
 	class_definitions = _definitions_by_id(rules.get("class_definitions", []))
 	skill_definitions = _definitions_by_id(rules.get("skill_definitions", []))
 	trait_definitions = _definitions_by_id(rules.get("trait_definitions", []))
+	equipment_definitions = _definitions_by_id(rules.get("equipment_definitions", []))
 	if class_definitions.is_empty():
 		_configure_legacy_basic_attack(rules)
 	_spawn_pack(rules.get("pack_size", 10))
@@ -71,6 +75,7 @@ func configure_class_kits(overrides: Dictionary = {}) -> void:
 		"class_definitions": package.definitions.classes,
 		"skill_definitions": package.definitions.skills,
 		"trait_definitions": package.definitions.traits,
+		"equipment_definitions": package.definitions.equipment,
 		"journey_definitions": package.definitions.get("journey", {})
 	})
 
@@ -102,6 +107,11 @@ func admit(admission: Dictionary, peer_id: int, spawn_position := Vector2(300.0,
 	for skill_id in available_skill_ids:
 		if not kit.active_skill_ids.has(skill_id):
 			return _rejected("skill_access_invalid")
+	var equipment_inventory: Array = admission.get("equipment_inventory", [])
+	var equipped_item_ids: Dictionary = admission.get("equipped_item_ids", {})
+	var equipment := _equipment_state(class_id, equipment_inventory, equipped_item_ids)
+	if equipment.is_empty():
+		return _rejected("equipment_unavailable")
 	var journey_state := journey.create_character(character_id, character_maximum_health, maximum_mana, admission.get("journey_state", {}))
 	characters[character_id] = {
 		"character_id": character_id, "class_id": class_id, "position": spawn_position,
@@ -111,13 +121,14 @@ func admit(admission: Dictionary, peer_id: int, spawn_position := Vector2(300.0,
 		"damage_bonus": float(build_path.get("damage_bonus", 0)), "basic_attack_cooldown_multiplier": float(build_path.get("basic_attack_cooldown_multiplier", 1)),
 		"available_skill_ids": available_skill_ids.duplicate(), "learned_skill_ids": learned_skill_ids.duplicate(),
 		"skill_book_records": admission.get("skill_book_records", []).duplicate(true),
+		"equipment_inventory": equipment.inventory, "equipped_item_ids": equipment.equipped_item_ids, "equipment_damage_bonus": equipment.damage_bonus,
 		"input": Vector2.ZERO, "last_sequence": -1, "next_action_request_tick": 0,
 		"cooldowns": {}, "basic_attack_target_id": "", "dead_until_tick": 0,
 		"journey_state": journey_state,
 		"barrier_contributions": {}, "effects": {}, "channels": [], "pending_active": {}
 	}
 	peer_character_ids[peer_id] = character_id
-	return {"accepted": true, "character_id": character_id, "class_id": class_id, "active_skill_ids": kit.active_skill_ids, "available_skill_ids": available_skill_ids, "learned_skill_ids": learned_skill_ids, "skill_book_records": characters[character_id].skill_book_records, "journey_state": journey_state, "tick": tick}
+	return {"accepted": true, "character_id": character_id, "class_id": class_id, "active_skill_ids": kit.active_skill_ids, "available_skill_ids": available_skill_ids, "learned_skill_ids": learned_skill_ids, "skill_book_records": characters[character_id].skill_book_records, "equipment": equipment, "journey_state": journey_state, "tick": tick}
 
 func update_skill_access(character_id: String, available_skill_ids: Array, learned_skill_ids: Array = []) -> Dictionary:
 	if not characters.has(character_id):
@@ -134,6 +145,50 @@ func update_skill_access(character_id: String, available_skill_ids: Array, learn
 	if not learned_skill_ids.is_empty():
 		character.learned_skill_ids = learned_skill_ids.duplicate()
 	return {"accepted": true, "available_skill_ids": character.available_skill_ids}
+
+func update_equipment_state(character_id: String, inventory: Array, equipped_item_ids: Dictionary) -> Dictionary:
+	if not characters.has(character_id):
+		return _rejected("character_unavailable")
+	var character: Dictionary = characters[character_id]
+	var equipment := _equipment_state(str(character.class_id), inventory, equipped_item_ids)
+	if equipment.is_empty():
+		return _rejected("equipment_unavailable")
+	character.equipment_inventory = equipment.inventory
+	character.equipped_item_ids = equipment.equipped_item_ids
+	character.equipment_damage_bonus = equipment.damage_bonus
+	return {"accepted": true, "equipment": equipment}
+
+func apply_durable_pickup(character_id: String, drop_id: String, journey_state: Dictionary, inventory: Array, equipped_item_ids: Dictionary) -> Dictionary:
+	var collected := confirm_ground_drop_collected(character_id, drop_id)
+	if collected.get("accepted") != true:
+		return collected
+	var equipment := update_equipment_state(character_id, inventory, equipped_item_ids)
+	if equipment.get("accepted") != true:
+		return equipment
+	var character: Dictionary = characters[character_id]
+	var restored_journey_state := journey.create_character(character_id, int(character.maximum_health), int(character.maximum_mana), journey_state)
+	_sync_journey_state(character, restored_journey_state)
+	return {"accepted": true, "drop": collected.drop, "equipment": equipment.equipment, "journey_state": character.journey_state.duplicate(true)}
+
+func inspect_equipment(character_id: String) -> Dictionary:
+	if not characters.has(character_id):
+		return _rejected("character_unavailable")
+	var character: Dictionary = characters[character_id]
+	return {"accepted": true, "equipment": {"inventory": character.equipment_inventory.duplicate(), "equipped_item_ids": character.equipped_item_ids.duplicate(true), "damage_bonus": float(character.equipment_damage_bonus)}}
+
+func spawn_ground_drop(definition: Dictionary) -> Dictionary:
+	return ground_drops.spawn(definition)
+
+func reserve_nearest_ground_drop(character_id: String) -> Dictionary:
+	if not characters.has(character_id):
+		return _rejected("character_unavailable")
+	return ground_drops.reserve_nearest(character_id, characters[character_id].position, tick)
+
+func confirm_ground_drop_collected(character_id: String, drop_id: String) -> Dictionary:
+	return ground_drops.confirm_collected(character_id, drop_id)
+
+func release_ground_drop_reservation(character_id: String, drop_id: String) -> void:
+	ground_drops.release(character_id, drop_id)
 
 func remove_peer(peer_id: int) -> void:
 	if peer_character_ids.has(peer_id):
@@ -168,6 +223,7 @@ func step() -> void:
 	if not authority_active:
 		return
 	tick += 1
+	ground_drops.expire_reservations(tick)
 	for character_id in characters:
 		var character: Dictionary = characters[character_id]
 		_expire_character_state(character)
@@ -269,7 +325,7 @@ func snapshot_for_peer(peer_id: int) -> Dictionary:
 	for monster in monsters.values():
 		if observer.position.distance_to(monster.position) <= interest_radius:
 			monster_snapshots.append(_monster_snapshot(monster))
-	return {"tick": tick, "characters": character_snapshots, "monsters": monster_snapshots}
+	return {"tick": tick, "characters": character_snapshots, "monsters": monster_snapshots, "ground_drops": ground_drops.visible_to(observer.character_id, [], tick)}
 
 func _begin_basic_attack(character: Dictionary, target_id: String) -> Dictionary:
 	if not monsters.has(target_id) or monsters[target_id].health <= 0:
@@ -458,7 +514,8 @@ func _damage_monster(monster: Dictionary, damage: int, character_id: String) -> 
 		var progression := journey.record_monster_defeat(character_id, str(monster.get("hotspot_id", "")), tick)
 		if progression.get("accepted") == true:
 			_sync_journey_state(characters[character_id], progression.journey_state)
-			events.append({"type": "experience_awarded", "character_id": character_id, "amount": progression.experience, "gold": progression.gold, "levels_gained": progression.levels_gained, "journey_state": characters[character_id].journey_state.duplicate(true), "tick": tick})
+			events.append({"type": "experience_awarded", "character_id": character_id, "amount": progression.experience, "levels_gained": progression.levels_gained, "journey_state": characters[character_id].journey_state.duplicate(true), "tick": tick})
+			_spawn_monster_rewards(monster, character_id)
 	return 1
 
 func _damage_monsters_in_radius(origin: Vector2, radius: float, damage: int, character_id: String) -> int:
@@ -591,7 +648,7 @@ func _is_in_combat(character: Dictionary) -> bool:
 	return false
 
 func _scaled_damage(character: Dictionary, skill: Dictionary) -> int:
-	var damage := (float(skill.damage) + float(skill.get("energy_scale", 0.0)) * float(character.energy) + float(skill.get("agility_scale", 0.0)) * float(character.agility)) * (1.0 + float(character.get("damage_bonus", 0.0)))
+	var damage := (float(skill.damage) + float(skill.get("energy_scale", 0.0)) * float(character.energy) + float(skill.get("agility_scale", 0.0)) * float(character.agility)) * (1.0 + float(character.get("damage_bonus", 0.0)) + float(character.get("equipment_damage_bonus", 0.0)))
 	for effect in character.effects.values():
 		damage *= 1.0 + float(effect.get("damage_bonus", 0.0))
 	return ceili(damage)
@@ -638,11 +695,43 @@ func _spawn_pack(pack_size: int, spawn_regions: Array = [], hotspot_id := "", ow
 		var monster_id := "monster.%d" % (index + 1) if legacy_ids else "monster:%s:%d" % [owner_character_id, index + 1]
 		monsters[monster_id] = {"monster_id": monster_id, "position": position, "health": monster_health, "maximum_health": monster_health, "next_attack_tick": 0, "hotspot_id": hotspot_id, "spawn_region_id": region.get("id", ""), "owner_character_id": owner_character_id}
 
+func _spawn_monster_rewards(monster: Dictionary, character_id: String) -> void:
+	var gold := journey.gold_reward(character_id, str(monster.get("hotspot_id", "")))
+	var drop_base_id := "ground-drop:%s:%s" % [monster.monster_id, tick]
+	if gold > 0:
+		ground_drops.spawn({"drop_id": "%s:gold" % drop_base_id, "position": monster.position, "kind": "gold", "gold": gold, "eligible_character_ids": [character_id]})
+	var character: Dictionary = characters.get(character_id, {})
+	for item in equipment_definitions.values():
+		if str(item.class_id) == str(character.get("class_id", "")) and not character.get("equipment_inventory", []).has(item.id) and not ground_drops.has_uncollected_item(character_id, item.id):
+			ground_drops.spawn({"drop_id": "%s:%s" % [drop_base_id, item.id], "position": monster.position, "kind": "equipment", "item_id": item.id, "eligible_character_ids": [character_id]})
+			return
+
 func _definitions_by_id(definitions: Array) -> Dictionary:
 	var by_id := {}
 	for definition in definitions:
 		by_id[definition.id] = definition
 	return by_id
+
+func _equipment_state(class_id: String, inventory: Array, equipped_item_ids: Dictionary) -> Dictionary:
+	if not (inventory is Array) or not (equipped_item_ids is Dictionary):
+		return {}
+	var normalized_inventory: Array = []
+	for item_id in inventory:
+		if not (item_id is String) or not equipment_definitions.has(item_id) or str(equipment_definitions[item_id].class_id) != class_id or normalized_inventory.has(item_id):
+			return {}
+		normalized_inventory.append(item_id)
+	var normalized_equipped := {}
+	var damage_bonus := 0.0
+	for slot in equipped_item_ids:
+		var equipped_item_id: Variant = equipped_item_ids[slot]
+		if not (slot is String) or not (equipped_item_id is String) or not normalized_inventory.has(equipped_item_id):
+			return {}
+		var item: Dictionary = equipment_definitions.get(equipped_item_id, {})
+		if item.is_empty() or str(item.slot) != slot:
+			return {}
+		normalized_equipped[slot] = equipped_item_id
+		damage_bonus += float(item.damage_bonus)
+	return {"inventory": normalized_inventory, "equipped_item_ids": normalized_equipped, "damage_bonus": damage_bonus}
 
 func _class_id_for(value: String) -> String:
 	return value if value.begins_with("class.") else "class.%s" % value.to_lower()

@@ -105,7 +105,6 @@ func record_monster_defeat(character_id: String, hotspot_id := "", progression_t
 		return {}
 	var experience := _relevant_experience(state, hotspot)
 	state.experience += experience
-	state.gold += int(hotspot.gold)
 	state.last_progression_tick = progression_tick
 	_touch(state, progression_tick)
 	var levels_gained := 0
@@ -119,7 +118,12 @@ func record_monster_defeat(character_id: String, hotspot_id := "", progression_t
 		state.maximum_mana += levels_gained * 4
 		state.health = state.maximum_health
 		state.mana = state.maximum_mana
-	return {"accepted": true, "experience": experience, "gold": int(hotspot.gold), "levels_gained": levels_gained, "journey_state": _public_state(state)}
+	return {"accepted": true, "experience": experience, "levels_gained": levels_gained, "journey_state": _public_state(state)}
+
+func gold_reward(character_id: String, hotspot_id := "") -> int:
+	var state: Dictionary = characters.get(character_id, {})
+	var active_hotspot_id := hotspot_id if not hotspot_id.is_empty() else str(state.get("current_hotspot_id", ""))
+	return int(_hotspot_by_id(str(state.get("current_map_id", "")), active_hotspot_id).get("gold", 0))
 
 func experience_to_next_level(level: int) -> int:
 	var curve: Dictionary = definitions.get("experience_curve", {})

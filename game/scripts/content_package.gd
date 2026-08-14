@@ -2,7 +2,7 @@ class_name ContentPackage
 extends RefCounted
 
 const SCHEMA_VERSION := "content.schema.v2"
-const DEFINITION_GROUPS := ["classes", "skills", "traits", "monsters", "maps"]
+const DEFINITION_GROUPS := ["classes", "skills", "traits", "monsters", "maps", "equipment"]
 const REQUIRED_COMPATIBILITY := {
 	"protocol": "gameplay.protocol.v1",
 	"interface": "combat.interface.v1",
@@ -45,6 +45,7 @@ static func admit_document(document: Dictionary, runtime_simulation: String) -> 
 			"traits": document.traits,
 			"monsters": document.monsters,
 			"maps": document.maps,
+			"equipment": document.equipment,
 			"journey": document.get("journey", {})
 		}
 	})
@@ -59,6 +60,7 @@ static func admit_document(document: Dictionary, runtime_simulation: String) -> 
 			"traits": _display_definitions(document.traits),
 			"monsters": _display_definitions(document.monsters),
 			"maps": _display_definitions(document.maps),
+			"equipment": _display_definitions(document.equipment),
 			"journey": _display_journey(document.get("journey", {}))
 		}
 	})
@@ -164,6 +166,9 @@ static func _validate(document: Dictionary, runtime_simulation: String) -> Strin
 	for monster_definition in document.monsters:
 		if not _has_fields(monster_definition, ["maximum_health"]) or not _is_positive_number(monster_definition.maximum_health):
 			return "Every monster requires positive maximum_health."
+	for equipment_definition in document.equipment:
+		if not _has_fields(equipment_definition, ["class_id", "slot", "damage_bonus"]) or not identities_by_group["classes"].has(equipment_definition.class_id) or equipment_definition.slot != "weapon" or not _is_positive_number(equipment_definition.damage_bonus):
+			return "Every basic equipment definition requires a class-scoped weapon benefit."
 	for trait_definition in document.traits:
 		if not _has_fields(trait_definition, ["kind", "effect"]) or trait_definition.kind != "Passive Trait" or not TRAIT_EFFECT_CONTRACTS.has(trait_definition.effect):
 			return "Every trait must be a Passive Trait."

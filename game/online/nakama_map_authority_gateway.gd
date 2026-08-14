@@ -78,6 +78,29 @@ func record_journey_checkpoint(character_id: String, journey_state: Dictionary, 
 		"authority_generation": authority_generation
 	})
 
+func record_ground_drop_pickup(character_id: String, drop: Dictionary, journey_state: Dictionary, operation_id: String, expected_character_version: String) -> Dictionary:
+	return await _authority_rpc({
+		"action": "record_ground_drop_pickup",
+		"character_id": character_id,
+		"drop": drop,
+		"journey_state": journey_state,
+		"operation_id": operation_id,
+		"expected_character_version": expected_character_version,
+		"instance_id": instance_id,
+		"authority_generation": authority_generation
+	})
+
+func equip_equipment(character_id: String, item_id: String, operation_id: String, expected_character_version: String) -> Dictionary:
+	return await _authority_rpc({
+		"action": "equip_equipment",
+		"character_id": character_id,
+		"item_id": item_id,
+		"operation_id": operation_id,
+		"expected_character_version": expected_character_version,
+		"instance_id": instance_id,
+		"authority_generation": authority_generation
+	})
+
 func _authority_rpc(command: Dictionary) -> Dictionary:
 	if runtime_http_key.is_empty() or map_authority_key.is_empty():
 		return {"accepted": false, "reason": "map_authority_unconfigured"}

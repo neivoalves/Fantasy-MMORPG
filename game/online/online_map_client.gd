@@ -12,6 +12,8 @@ signal skill_book_awarded(skill_id: String, skill_book_id: String)
 signal skill_access_updated(learned_skill_ids: Array, available_skill_ids: Array, skill_book_records: Array)
 signal journey_updated(journey_state: Dictionary, pack: Dictionary)
 signal journey_rejected(reason: String)
+signal pickup_collected(drop: Dictionary)
+signal equipment_updated(equipment: Dictionary)
 
 var network_peer := ENetMultiplayerPeer.new()
 var ticket := ""
@@ -32,6 +34,8 @@ var learned_skill_ids: Array = []
 var skill_book_records: Array = []
 var character_state_version := ""
 var journey_state: Dictionary = {}
+var equipment: Dictionary = {}
+var ground_drops: Array = []
 var predicted_position := Vector2(300.0, 390.0)
 var prediction_accumulator := 0.0
 var snapshots := {}
@@ -83,9 +87,17 @@ func use_potion(potion_id: String) -> void:
 func buy_potion(potion_id: String) -> void:
 	_send_journey_action("buy_potion", {"potion_id": potion_id})
 
+func pickup_nearest_ground_drop() -> void:
+	_send({"type": "pickup_ground_drop", "operation_id": _next_operation_id("pickup")})
+
+func inspect_equipment() -> void:
+	_send({"type": "inspect_equipment"})
+
+func equip_equipment(item_id: String) -> void:
+	_send({"type": "equip_equipment", "item_id": item_id, "operation_id": _next_operation_id("equip")})
+
 func _send_journey_action(action: String, payload: Dictionary) -> void:
-	journey_operation_sequence += 1
-	var message := {"type": "journey_action", "action": action, "operation_id": "journey:%s:%d" % [character_id, journey_operation_sequence]}
+	var message := {"type": "journey_action", "action": action, "operation_id": _next_operation_id("journey")}
 	message.merge(payload)
 	_send(message)
 
@@ -139,6 +151,7 @@ func _handle_server_message(message: Dictionary) -> void:
 			active_skill_ids = message.get("available_skill_ids", active_skill_ids)
 			character_state_version = message.get("character_state_version", character_state_version)
 			journey_state = message.get("journey_state", journey_state)
+			equipment = message.get("equipment", equipment)
 			admitted.emit(character_id)
 		"admission_rejected":
 			admission_rejected.emit(message.reason)
@@ -161,6 +174,17 @@ func _handle_server_message(message: Dictionary) -> void:
 			journey_updated.emit(journey_state, message.get("pack", {}))
 		"journey_rejected":
 			journey_rejected.emit(message.get("reason", "journey_action_rejected"))
+		"pickup_collected":
+			journey_state = message.get("journey_state", journey_state)
+			equipment = message.get("equipment", equipment)
+			character_state_version = message.get("character_state_version", character_state_version)
+			pickup_collected.emit(message.get("drop", {}))
+		"equipment_inspected", "equipment_equipped":
+			equipment = message.get("equipment", equipment)
+			character_state_version = message.get("character_state_version", character_state_version)
+			equipment_updated.emit(equipment)
+		"pickup_rejected", "equipment_rejected":
+			input_rejected.emit(message.get("reason", "pickup_unavailable"))
 		"snapshot":
 			_receive_snapshot(message.snapshot)
 
@@ -189,6 +213,7 @@ func _send_input() -> void:
 
 func _receive_snapshot(snapshot: Dictionary) -> void:
 	latest_server_tick = max(latest_server_tick, int(snapshot.tick))
+	ground_drops = snapshot.get("ground_drops", ground_drops)
 	for character in snapshot.characters:
 		var id: String = character.character_id
 		if id == character_id:
@@ -235,6 +260,10 @@ func _send(message: Dictionary, transfer_mode := MultiplayerPeer.TRANSFER_MODE_R
 		return
 	network_peer.set_transfer_mode(transfer_mode)
 	network_peer.put_packet(JSON.stringify(message).to_utf8_buffer())
+
+func _next_operation_id(prefix: String) -> String:
+	journey_operation_sequence += 1
+	return "%s:%s:%d" % [prefix, character_id, journey_operation_sequence]
 
 func _draw() -> void:
 	if not character_id.is_empty():

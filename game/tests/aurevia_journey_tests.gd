@@ -52,7 +52,7 @@ func _test_new_character_can_hunt_progress_recover_and_reach_tenebris() -> void:
 	for _pack in 4:
 		_clear_pack(combat, "journey.one", "hotspot.windgrass_meadow", 5)
 	var before_damage: Dictionary = combat.character_state("journey.one")
-	_expect(int(before_damage.journey_state.experience) > 0 and int(before_damage.journey_state.gold) > 120, "dense-pack clears award level-relevant Experience and Gold")
+	_expect(int(before_damage.journey_state.experience) > 0 and int(before_damage.journey_state.gold) == 120, "dense-pack clears award level-relevant Experience while Gold remains a Ground Drop")
 	combat.apply_damage("journey.one", 70, "journey.test")
 	var damaged: Dictionary = combat.character_state("journey.one")
 	_expect(not combat.travel_route("journey.one", "route.tenebris_breach").accepted, "the Tenebris route cannot be started from a Hotspot")

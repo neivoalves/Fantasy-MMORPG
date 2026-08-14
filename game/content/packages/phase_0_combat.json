@@ -32,6 +32,11 @@
     { "id": "trait.arcane_conduit", "display_name": "Arcane Conduit", "kind": "Passive Trait", "effect": "three_hit_mana_refund", "mana_refund": 12 },
     { "id": "trait.grace", "display_name": "Grace", "kind": "Passive Trait", "effect": "overheal_barrier", "duration_seconds": 4, "barrier_cap_ratio": 0.35 }
   ],
+  "equipment": [
+    { "id": "item.warrior.iron_blade", "display_name": "Iron Blade", "class_id": "class.warrior", "slot": "weapon", "damage_bonus": 0.12 },
+    { "id": "item.mage.ember_wand", "display_name": "Ember Wand", "class_id": "class.mage", "slot": "weapon", "damage_bonus": 0.12 },
+    { "id": "item.cleric.sun_mace", "display_name": "Sun Mace", "class_id": "class.cleric", "slot": "weapon", "damage_bonus": 0.12 }
+  ],
   "monsters": [{ "id": "monster.emberling", "display_name": "Emberling", "maximum_health": 140 }],
   "maps": [{ "id": "map.phase_0_arena", "display_name": "Phase 0 Arena", "monster_ids": ["monster.emberling"], "barrier_cap_ratio": 0.35, "blocked_terrain_segments": [] }],
   "journey": {

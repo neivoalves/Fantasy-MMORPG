@@ -28,6 +28,8 @@ var pending_journey_checkpoints := {}
 var journey_checkpoint_in_flight := {}
 var journey_state_versions := {}
 var journey_action_receipts := {}
+var pickup_action_receipts := {}
+var equipment_action_receipts := {}
 
 func start(instance: Dictionary, gateway: NakamaMapAuthorityGateway) -> void:
 	authority_gateway = gateway
@@ -45,6 +47,7 @@ func start(instance: Dictionary, gateway: NakamaMapAuthorityGateway) -> void:
 	instance.content_package_id = content_admission.package_id
 	instance.content_package_digest = content_admission.digest
 	instance.class_catalog = content_admission.class_catalog
+	instance.equipment_catalog = content_admission.equipment_catalog
 	var registered: Dictionary = await authority_gateway.register_instance(instance)
 	if registered.get("accepted") != true:
 		started.emit(registered)
@@ -116,6 +119,15 @@ func _handle_client_message(peer_id: int, message: Dictionary) -> void:
 	if message.get("type") == "refresh_skill_access":
 		_refresh_skill_access(peer_id)
 		return
+	if message.get("type") == "pickup_ground_drop":
+		_pickup_ground_drop(peer_id, str(message.get("operation_id", "")))
+		return
+	if message.get("type") == "inspect_equipment":
+		_inspect_equipment(peer_id)
+		return
+	if message.get("type") == "equip_equipment":
+		_equip_equipment(peer_id, str(message.get("item_id", "")), str(message.get("operation_id", "")))
+		return
 	if message.get("type") == "journey_action":
 		if not combat.peer_character_ids.has(peer_id):
 			_send(peer_id, {"type": "journey_rejected", "reason": "not_admitted"})
@@ -165,7 +177,7 @@ func _on_admission_redeemed(peer_id: int, result: Dictionary) -> void:
 		_send(peer_id, {"type": "admission_rejected", "reason": admitted.reason})
 		return
 	journey_state_versions[result.character_id] = result.get("character_state_version", "")
-	_send(peer_id, {"type": "admitted", "character_id": result.character_id, "authority_generation": authority_generation, "active_skill_ids": admitted.active_skill_ids, "learned_skill_ids": admitted.get("learned_skill_ids", []), "available_skill_ids": admitted.get("available_skill_ids", admitted.active_skill_ids), "skill_book_records": admitted.get("skill_book_records", []), "journey_state": admitted.get("journey_state", {}), "character_state_version": result.get("character_state_version", ""), "server_tick": combat.tick})
+	_send(peer_id, {"type": "admitted", "character_id": result.character_id, "authority_generation": authority_generation, "active_skill_ids": admitted.active_skill_ids, "learned_skill_ids": admitted.get("learned_skill_ids", []), "available_skill_ids": admitted.get("available_skill_ids", admitted.active_skill_ids), "skill_book_records": admitted.get("skill_book_records", []), "equipment": admitted.get("equipment", {}), "journey_state": admitted.get("journey_state", {}), "character_state_version": result.get("character_state_version", ""), "server_tick": combat.tick})
 
 func _on_authority_lost(reason: String) -> void:
 	if not combat.authority_active:
@@ -257,6 +269,72 @@ func _refresh_skill_access(peer_id: int) -> void:
 	combat.update_skill_access(character_id, result.get("available_skill_ids", []), result.get("learned_skill_ids", []))
 	_send(peer_id, {"type": "skill_access_updated", "learned_skill_ids": result.get("learned_skill_ids", []), "available_skill_ids": result.get("available_skill_ids", []), "skill_book_records": result.get("skill_book_records", []), "character_state_version": result.get("character_state_version", "")})
 
+func _pickup_ground_drop(peer_id: int, operation_id: String) -> void:
+	if not combat.peer_character_ids.has(peer_id):
+		_send(peer_id, {"type": "pickup_rejected", "reason": "not_admitted"})
+		return
+	if operation_id.is_empty():
+		_send(peer_id, {"type": "pickup_rejected", "reason": "operation_id_required"})
+		return
+	var character_id: String = combat.peer_character_ids[peer_id]
+	var receipt_key := "%s:%s" % [character_id, operation_id]
+	if pickup_action_receipts.has(receipt_key):
+		_send(peer_id, pickup_action_receipts[receipt_key])
+		return
+	var reserved := combat.reserve_nearest_ground_drop(character_id)
+	if reserved.get("accepted") != true:
+		_send(peer_id, {"type": "pickup_rejected", "reason": reserved.get("reason", "ground_drop_unavailable")})
+		return
+	var result: Dictionary = await authority_gateway.record_ground_drop_pickup(character_id, reserved.drop, combat.journey.durable_state(character_id), operation_id, journey_state_versions.get(character_id, ""))
+	if result.get("accepted") != true:
+		combat.release_ground_drop_reservation(character_id, reserved.drop.drop_id)
+		var rejection := {"type": "pickup_rejected", "reason": result.get("reason", "pickup_unavailable")}
+		pickup_action_receipts[receipt_key] = rejection
+		_send(peer_id, rejection)
+		return
+	var applied := combat.apply_durable_pickup(character_id, reserved.drop.drop_id, result.get("journey_state", combat.journey.durable_state(character_id)), result.get("equipment_inventory", []), result.get("equipped_item_ids", {}))
+	if applied.get("accepted") != true:
+		_send(peer_id, {"type": "pickup_rejected", "reason": applied.get("reason", "pickup_unavailable")})
+		return
+	journey_state_versions[character_id] = result.get("character_state_version", journey_state_versions.get(character_id, ""))
+	var collected := {"type": "pickup_collected", "drop": applied.drop, "journey_state": applied.journey_state, "equipment": applied.equipment, "character_state_version": journey_state_versions[character_id]}
+	pickup_action_receipts[receipt_key] = collected
+	_send(peer_id, collected)
+
+func _inspect_equipment(peer_id: int) -> void:
+	if not combat.peer_character_ids.has(peer_id):
+		_send(peer_id, {"type": "equipment_rejected", "reason": "not_admitted"})
+		return
+	var result := combat.inspect_equipment(combat.peer_character_ids[peer_id])
+	_send(peer_id, {"type": "equipment_inspected", "equipment": result.get("equipment", {})})
+
+func _equip_equipment(peer_id: int, item_id: String, operation_id: String) -> void:
+	if not combat.peer_character_ids.has(peer_id):
+		_send(peer_id, {"type": "equipment_rejected", "reason": "not_admitted"})
+		return
+	if operation_id.is_empty() or item_id.is_empty():
+		_send(peer_id, {"type": "equipment_rejected", "reason": "equipment_request_invalid"})
+		return
+	var character_id: String = combat.peer_character_ids[peer_id]
+	var receipt_key := "%s:%s" % [character_id, operation_id]
+	if equipment_action_receipts.has(receipt_key):
+		_send(peer_id, equipment_action_receipts[receipt_key])
+		return
+	var result: Dictionary = await authority_gateway.equip_equipment(character_id, item_id, operation_id, journey_state_versions.get(character_id, ""))
+	if result.get("accepted") != true:
+		var rejection := {"type": "equipment_rejected", "reason": result.get("reason", "equipment_unavailable")}
+		equipment_action_receipts[receipt_key] = rejection
+		_send(peer_id, rejection)
+		return
+	var updated := combat.update_equipment_state(character_id, result.get("equipment_inventory", []), result.get("equipped_item_ids", {}))
+	if updated.get("accepted") != true:
+		_send(peer_id, {"type": "equipment_rejected", "reason": updated.get("reason", "equipment_unavailable")})
+		return
+	journey_state_versions[character_id] = result.get("character_state_version", journey_state_versions.get(character_id, ""))
+	var equipped := {"type": "equipment_equipped", "equipment": updated.equipment, "character_state_version": journey_state_versions[character_id]}
+	equipment_action_receipts[receipt_key] = equipped
+	_send(peer_id, equipped)
+
 func _broadcast_interest_snapshots() -> void:
 	for peer_id in combat.peer_character_ids:
 		_send(peer_id, {"type": "snapshot", "snapshot": combat.snapshot_for_peer(peer_id)}, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED)
@@ -294,6 +372,7 @@ func _configure_combat() -> Dictionary:
 		"class_definitions": package.definitions.classes,
 		"skill_definitions": package.definitions.skills,
 		"trait_definitions": package.definitions.traits,
+		"equipment_definitions": package.definitions.equipment,
 		"journey_definitions": package.definitions.get("journey", {})
 	})
 	return {
@@ -301,7 +380,8 @@ func _configure_combat() -> Dictionary:
 		"compatibility": package.compatibility_manifest,
 		"package_id": package.package_id,
 		"digest": admission.authoritative.digest,
-		"class_catalog": _class_catalog(package)
+		"class_catalog": _class_catalog(package),
+		"equipment_catalog": package.definitions.equipment
 	}
 
 func _class_catalog(package: Dictionary) -> Array:

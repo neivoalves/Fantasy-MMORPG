@@ -77,6 +77,10 @@ function mapAuthorityRpc(ctx, logger, nk, payload) {
       return recordSkillBook(nk, request);
     case "record_journey_checkpoint":
       return recordJourneyCheckpoint(nk, request);
+    case "record_ground_drop_pickup":
+      return recordGroundDropPickup(nk, request);
+    case "equip_equipment":
+      return equipEquipment(nk, request);
     default:
       return rejected("action_unavailable");
   }
@@ -317,7 +321,9 @@ function createCharacter(ctx, nk, request) {
     learned_skill_ids: [catalogEntry(catalog, request.character_class).shop_active_skill_id],
     skill_access_progress: skillAccessProgress(catalogEntry(catalog, request.character_class)),
     skill_book_ids: [],
-    skill_book_records: []
+    skill_book_records: [],
+    equipment_inventory: [],
+    equipped_item_ids: {}
   };
   var directoryRecords = nk.storageRead([serverKey("character_directory_index", "active")]);
   var characterIds = directoryRecords.length === 1 ? directoryRecords[0].value.character_ids : [];
@@ -505,6 +511,7 @@ function registerMapInstance(ctx, nk, request) {
     content_package_id: request.content_package_id,
     content_package_digest: request.content_package_digest,
     class_catalog: request.class_catalog,
+    equipment_catalog: request.equipment_catalog || [],
     authority_generation: request.authority_generation,
     compatibility: request.compatibility,
     lifecycle: "Available",
@@ -841,6 +848,102 @@ function recordJourneyCheckpoint(nk, request) {
   return accepted({ character_id: character.character_id, checkpoint_sequence: Number(durableState.progression_sequence), character_state_version: refreshed.length === 1 ? refreshed[0].version : "", applied: true });
 }
 
+function recordGroundDropPickup(nk, request) {
+  if (!validOperationRequest(request) || typeof request.character_id !== "string" || typeof request.expected_character_version !== "string" || request.drop === null || typeof request.drop !== "object" || request.journey_state === null || typeof request.journey_state !== "object") {
+    return rejected("ground_drop_pickup_invalid");
+  }
+  var prior = readOperationReceipt(nk, request.operation_id);
+  if (prior !== null) {
+    return prior.command === "record_ground_drop_pickup" ? JSON.stringify(prior.result) : rejected("durable_operation_conflict");
+  }
+  var durableState = normalizeJourneyCheckpoint(request.journey_state);
+  if (durableState === null || durableState.character_id !== request.character_id) {
+    return rejected("ground_drop_pickup_invalid");
+  }
+  var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
+  if (sessions.length !== 1 || sessions[0].value.state !== "Admitted" || sessions[0].value.live_admission === undefined || sessions[0].value.live_admission.instance_id !== request.instance_id || sessions[0].value.live_admission.authority_generation !== request.authority_generation) {
+    return rejected("gameplay_session_unavailable");
+  }
+  var accountId = sessions[0].value.account_id;
+  var records = nk.storageRead([{ collection: "characters", key: request.character_id, userId: accountId }]);
+  var instanceRecord = readMapInstanceRecord(nk, request.instance_id);
+  if (records.length !== 1 || instanceRecord === null || records[0].version !== request.expected_character_version) {
+    return rejected(records.length === 1 ? "character_state_changed" : "character_unavailable");
+  }
+  var character = ensureCharacterEquipmentState(records[0].value);
+  var drop = request.drop;
+  if (typeof drop.drop_id !== "string" || drop.drop_id.length === 0 || typeof drop.kind !== "string") {
+    return rejected("ground_drop_pickup_invalid");
+  }
+  if (drop.kind === "gold" && Number.isInteger(drop.gold) && drop.gold > 0) {
+    durableState.gold += drop.gold;
+  } else if (drop.kind === "equipment" && typeof drop.item_id === "string") {
+    var item = equipmentCatalogEntry(instanceRecord.value.equipment_catalog || [], drop.item_id);
+    if (item === null || item.class_id !== character.character_class && item.class_id !== "class." + String(character.character_class).toLowerCase()) {
+      return rejected("equipment_unavailable");
+    }
+    if (character.equipment_inventory.indexOf(drop.item_id) !== -1) {
+      return rejected("equipment_already_collected");
+    }
+    character.equipment_inventory.push(drop.item_id);
+  } else {
+    return rejected("ground_drop_pickup_invalid");
+  }
+  character.journey_state = durableState;
+  var result = accepted({ character_id: character.character_id, drop_id: drop.drop_id, journey_state: durableState, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids });
+  try {
+    nk.storageWrite([
+      userWrite("characters", character.character_id, accountId, character, records[0].version),
+      serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "record_ground_drop_pickup", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")
+    ]);
+  } catch (error) {
+    return rejected("durable_receipt_unavailable");
+  }
+  var refreshed = nk.storageRead([{ collection: "characters", key: character.character_id, userId: accountId }]);
+  var output = JSON.parse(result);
+  output.character_state_version = refreshed.length === 1 ? refreshed[0].version : "";
+  return JSON.stringify(output);
+}
+
+function equipEquipment(nk, request) {
+  if (!validOperationRequest(request) || typeof request.character_id !== "string" || typeof request.item_id !== "string" || typeof request.expected_character_version !== "string") {
+    return rejected("equipment_request_invalid");
+  }
+  var prior = readOperationReceipt(nk, request.operation_id);
+  if (prior !== null) {
+    return prior.command === "equip_equipment" ? JSON.stringify(prior.result) : rejected("durable_operation_conflict");
+  }
+  var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
+  if (sessions.length !== 1 || sessions[0].value.state !== "Admitted" || sessions[0].value.live_admission === undefined || sessions[0].value.live_admission.instance_id !== request.instance_id || sessions[0].value.live_admission.authority_generation !== request.authority_generation) {
+    return rejected("gameplay_session_unavailable");
+  }
+  var accountId = sessions[0].value.account_id;
+  var records = nk.storageRead([{ collection: "characters", key: request.character_id, userId: accountId }]);
+  var instanceRecord = readMapInstanceRecord(nk, request.instance_id);
+  if (records.length !== 1 || instanceRecord === null || records[0].version !== request.expected_character_version) {
+    return rejected(records.length === 1 ? "character_state_changed" : "character_unavailable");
+  }
+  var character = ensureCharacterEquipmentState(records[0].value);
+  var item = equipmentCatalogEntry(instanceRecord.value.equipment_catalog || [], request.item_id);
+  if (item === null || character.equipment_inventory.indexOf(request.item_id) === -1 || (item.class_id !== character.character_class && item.class_id !== "class." + String(character.character_class).toLowerCase())) {
+    return rejected("equipment_unavailable");
+  }
+  character.equipped_item_ids[item.slot] = request.item_id;
+  var result = accepted({ character_id: character.character_id, item_id: request.item_id, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids });
+  try {
+    nk.storageWrite([
+      userWrite("characters", character.character_id, accountId, character, records[0].version),
+      serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "equip_equipment", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")
+    ]);
+  } catch (error) {
+    return rejected("durable_receipt_unavailable");
+  }
+  var refreshed = nk.storageRead([{ collection: "characters", key: character.character_id, userId: accountId }]);
+  var output = JSON.parse(result);
+  output.character_state_version = refreshed.length === 1 ? refreshed[0].version : "";
+  return JSON.stringify(output);
+}
+
 function normalizeJourneyCheckpoint(value) {
   var integerFields = ["level", "experience", "gold", "progression_sequence"];
   var stringFields = ["character_id", "current_map_id"];
@@ -1109,6 +1212,8 @@ function admissionResult(session, ticket, character, characterVersion) {
     learned_skill_ids: character.learned_skill_ids || [],
     available_skill_ids: characterAvailableSkills(character),
     skill_book_records: character.skill_book_records || [],
+    equipment_inventory: character.equipment_inventory || [],
+    equipped_item_ids: character.equipped_item_ids || {},
     journey_state: character.journey_state || {},
     character_state_version: characterVersion
   };
@@ -1320,6 +1425,29 @@ function ensureCharacterSkillState(catalog, character) {
     return Number(entry.skill_energy_requirements[skillId]) <= qualifyingEnergy;
   });
   return character;
+}
+
+function ensureCharacterEquipmentState(character) {
+  if (!Array.isArray(character.equipment_inventory)) {
+    character.equipment_inventory = [];
+  }
+  if (character.equipped_item_ids === null || typeof character.equipped_item_ids !== "object" || Array.isArray(character.equipped_item_ids)) {
+    character.equipped_item_ids = {};
+  }
+  return character;
+}
+
+function equipmentCatalogEntry(catalog, itemId) {
+  if (!Array.isArray(catalog)) {
+    return null;
+  }
+  for (var index = 0; index < catalog.length; index += 1) {
+    var item = catalog[index];
+    if (item !== null && typeof item === "object" && item.id === itemId && typeof item.class_id === "string" && typeof item.slot === "string" && typeof item.damage_bonus === "number") {
+      return item;
+    }
+  }
+  return null;
 }
 
 function catalogAllowsCharacter(catalog, className, buildPath) {

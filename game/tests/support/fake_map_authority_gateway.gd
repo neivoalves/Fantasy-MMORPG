@@ -5,6 +5,8 @@ var tickets := {}
 var lifecycle := "Available"
 var content_package_id := ""
 var content_package_digest := ""
+var pickup_results := {}
+var equipment_results := {}
 
 func redeem_admission(peer_id: int, ticket: String) -> void:
 	admission_redeemed.emit(peer_id, tickets.get(ticket, {"accepted": false, "reason": "ticket_invalid"}))
@@ -17,3 +19,19 @@ func poll_authority_state() -> Dictionary:
 
 func refresh_skill_access(_character_id: String) -> Dictionary:
 	return {"accepted": false, "reason": "skill_access_unavailable"}
+
+func record_ground_drop_pickup(_character_id: String, drop: Dictionary, journey_state: Dictionary, operation_id: String, _expected_character_version: String) -> Dictionary:
+	if pickup_results.has(operation_id):
+		return pickup_results[operation_id]
+	var durable_journey_state := journey_state.duplicate(true)
+	if drop.get("kind") == "gold":
+		durable_journey_state.gold = int(durable_journey_state.get("gold", 0)) + int(drop.get("gold", 0))
+	var equipment_inventory: Array = []
+	if drop.get("kind") == "equipment":
+		equipment_inventory.append(drop.get("item_id", ""))
+	var result := {"accepted": true, "drop_id": drop.get("drop_id", ""), "journey_state": durable_journey_state, "equipment_inventory": equipment_inventory, "equipped_item_ids": {}, "character_state_version": "pickup-version"}
+	pickup_results[operation_id] = result
+	return result
+
+func equip_equipment(_character_id: String, item_id: String, operation_id: String, _expected_character_version: String) -> Dictionary:
+	return equipment_results.get(operation_id, {"accepted": true, "item_id": item_id, "equipment_inventory": [item_id], "equipped_item_ids": {"weapon": item_id}, "character_state_version": "equipment-version"})
