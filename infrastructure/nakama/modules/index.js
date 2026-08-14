@@ -69,6 +69,8 @@ function mapAuthorityRpc(ctx, logger, nk, payload) {
       return pollAuthorityState(nk, request);
     case "refresh_skill_access":
       return refreshSkillAccess(nk, request);
+    case "refresh_character_state":
+      return refreshCharacterState(nk, request);
     case "begin_content_cutover":
       return beginContentCutover(ctx, nk, request);
     case "complete_content_cutover":
@@ -875,6 +877,10 @@ function recordGroundDropPickup(nk, request) {
   if (typeof drop.drop_id !== "string" || drop.drop_id.length === 0 || typeof drop.kind !== "string") {
     return rejected("ground_drop_pickup_invalid");
   }
+  var collectedDropRecords = nk.storageRead([serverKey("collected_ground_drops", drop.drop_id)]);
+  if (collectedDropRecords.length === 1) {
+    return rejected("ground_drop_collected");
+  }
   if (drop.kind === "gold" && Number.isInteger(drop.gold) && drop.gold > 0) {
     durableState.gold += drop.gold;
   } else if (drop.kind === "equipment" && typeof drop.item_id === "string") {
@@ -894,6 +900,7 @@ function recordGroundDropPickup(nk, request) {
   try {
     nk.storageWrite([
       userWrite("characters", character.character_id, accountId, character, records[0].version),
+      serverWrite("collected_ground_drops", drop.drop_id, { drop_id: drop.drop_id, operation_id: request.operation_id, character_id: character.character_id, collected_at: Date.now() }, "*"),
       serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "record_ground_drop_pickup", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")
     ]);
   } catch (error) {
@@ -1013,6 +1020,22 @@ function refreshSkillAccess(nk, request) {
     skill_book_records: character.skill_book_records,
     character_state_version: records[0].version
   });
+}
+
+function refreshCharacterState(nk, request) {
+  if (typeof request.character_id !== "string") {
+    return rejected("character_unavailable");
+  }
+  var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
+  if (sessions.length !== 1 || sessions[0].value.state !== "Admitted" || sessions[0].value.live_admission === undefined || sessions[0].value.live_admission.instance_id !== request.instance_id || sessions[0].value.live_admission.authority_generation !== request.authority_generation) {
+    return rejected("gameplay_session_unavailable");
+  }
+  var records = nk.storageRead([{ collection: "characters", key: request.character_id, userId: sessions[0].value.account_id }]);
+  if (records.length !== 1) {
+    return rejected("character_unavailable");
+  }
+  var character = ensureCharacterEquipmentState(records[0].value);
+  return accepted({ character_id: character.character_id, journey_state: character.journey_state || {}, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids, character_state_version: records[0].version });
 }
 
 function validOperationRequest(request) {

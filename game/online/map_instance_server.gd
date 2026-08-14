@@ -29,6 +29,7 @@ var journey_checkpoint_in_flight := {}
 var journey_state_versions := {}
 var journey_action_receipts := {}
 var pickup_action_receipts := {}
+var pending_pickup_operations := {}
 var equipment_action_receipts := {}
 
 func start(instance: Dictionary, gateway: NakamaMapAuthorityGateway) -> void:
@@ -281,21 +282,46 @@ func _pickup_ground_drop(peer_id: int, operation_id: String) -> void:
 	if pickup_action_receipts.has(receipt_key):
 		_send(peer_id, pickup_action_receipts[receipt_key])
 		return
+	if pending_pickup_operations.has(receipt_key):
+		return
 	var reserved := combat.reserve_nearest_ground_drop(character_id)
 	if reserved.get("accepted") != true:
 		_send(peer_id, {"type": "pickup_rejected", "reason": reserved.get("reason", "ground_drop_unavailable")})
 		return
-	var result: Dictionary = await authority_gateway.record_ground_drop_pickup(character_id, reserved.drop, combat.journey.durable_state(character_id), operation_id, journey_state_versions.get(character_id, ""))
+	pending_pickup_operations[receipt_key] = true
+	_record_reserved_ground_drop_pickup(peer_id, character_id, reserved.drop, operation_id, receipt_key)
+
+func _record_reserved_ground_drop_pickup(peer_id: int, character_id: String, drop: Dictionary, operation_id: String, receipt_key: String) -> void:
+	var result: Dictionary = await authority_gateway.record_ground_drop_pickup(character_id, drop, combat.journey.durable_state(character_id), operation_id, journey_state_versions.get(character_id, ""))
 	if result.get("accepted") != true:
-		combat.release_ground_drop_reservation(character_id, reserved.drop.drop_id)
+		if str(result.get("reason", "")) in ["nakama_unavailable", "durable_receipt_unavailable"] and combat.authority_active:
+			await get_tree().create_timer(1.0).timeout
+			if combat.authority_active:
+				_record_reserved_ground_drop_pickup(peer_id, character_id, drop, operation_id, receipt_key)
+				return
+		pending_pickup_operations.erase(receipt_key)
+		combat.release_ground_drop_reservation(character_id, drop.drop_id)
 		var rejection := {"type": "pickup_rejected", "reason": result.get("reason", "pickup_unavailable")}
 		pickup_action_receipts[receipt_key] = rejection
 		_send(peer_id, rejection)
 		return
-	var applied := combat.apply_durable_pickup(character_id, reserved.drop.drop_id, result.get("journey_state", combat.journey.durable_state(character_id)), result.get("equipment_inventory", []), result.get("equipped_item_ids", {}))
+	if result.get("drop_id") != drop.drop_id:
+		pending_pickup_operations.erase(receipt_key)
+		combat.release_ground_drop_reservation(character_id, drop.drop_id)
+		var mismatch := {"type": "pickup_rejected", "reason": "durable_receipt_mismatch"}
+		pickup_action_receipts[receipt_key] = mismatch
+		_send(peer_id, mismatch)
+		return
+	if str(result.get("character_state_version", "")).is_empty():
+		var refreshed: Dictionary = await authority_gateway.refresh_character_state(character_id)
+		if refreshed.get("accepted") == true:
+			result.character_state_version = refreshed.get("character_state_version", "")
+	var applied := combat.apply_durable_pickup(character_id, drop.drop_id, result.get("journey_state", combat.journey.durable_state(character_id)), result.get("equipment_inventory", []), result.get("equipped_item_ids", {}))
 	if applied.get("accepted") != true:
+		pending_pickup_operations.erase(receipt_key)
 		_send(peer_id, {"type": "pickup_rejected", "reason": applied.get("reason", "pickup_unavailable")})
 		return
+	pending_pickup_operations.erase(receipt_key)
 	journey_state_versions[character_id] = result.get("character_state_version", journey_state_versions.get(character_id, ""))
 	var collected := {"type": "pickup_collected", "drop": applied.drop, "journey_state": applied.journey_state, "equipment": applied.equipment, "character_state_version": journey_state_versions[character_id]}
 	pickup_action_receipts[receipt_key] = collected
@@ -326,6 +352,10 @@ func _equip_equipment(peer_id: int, item_id: String, operation_id: String) -> vo
 		equipment_action_receipts[receipt_key] = rejection
 		_send(peer_id, rejection)
 		return
+	if str(result.get("character_state_version", "")).is_empty():
+		var refreshed: Dictionary = await authority_gateway.refresh_character_state(character_id)
+		if refreshed.get("accepted") == true:
+			result.character_state_version = refreshed.get("character_state_version", "")
 	var updated := combat.update_equipment_state(character_id, result.get("equipment_inventory", []), result.get("equipped_item_ids", {}))
 	if updated.get("accepted") != true:
 		_send(peer_id, {"type": "equipment_rejected", "reason": updated.get("reason", "equipment_unavailable")})

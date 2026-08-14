@@ -43,6 +43,7 @@ var remote_snapshot_buffers := {}
 var latest_server_tick := 0
 var admission_sent := false
 var journey_operation_sequence := 0
+var durable_operation_nonce := ""
 
 func connect_to_map(gameplay_endpoint: String, admission_ticket: String, expected_content_package_id := "", expected_content_package_digest := "", expected_instance_id := "") -> Error:
 	var parts := gameplay_endpoint.rsplit(":", true, 1)
@@ -52,6 +53,8 @@ func connect_to_map(gameplay_endpoint: String, admission_ticket: String, expecte
 	instance_id = expected_instance_id
 	content_package_id = expected_content_package_id
 	content_package_digest = expected_content_package_digest
+	randomize()
+	durable_operation_nonce = "%s-%s" % [str(Time.get_ticks_usec()), str(randi())]
 	return network_peer.create_client(parts[0], int(parts[1]))
 
 func set_movement_input(direction: Vector2) -> void:
@@ -95,6 +98,11 @@ func inspect_equipment() -> void:
 
 func equip_equipment(item_id: String) -> void:
 	_send({"type": "equip_equipment", "item_id": item_id, "operation_id": _next_operation_id("equip")})
+
+func filtered_ground_drops(included_labels: Array) -> Array:
+	if included_labels.is_empty():
+		return ground_drops.duplicate(true)
+	return ground_drops.filter(func(drop): return included_labels.has(str(drop.get("kind", ""))))
 
 func _send_journey_action(action: String, payload: Dictionary) -> void:
 	var message := {"type": "journey_action", "action": action, "operation_id": _next_operation_id("journey")}
@@ -263,7 +271,7 @@ func _send(message: Dictionary, transfer_mode := MultiplayerPeer.TRANSFER_MODE_R
 
 func _next_operation_id(prefix: String) -> String:
 	journey_operation_sequence += 1
-	return "%s:%s:%d" % [prefix, character_id, journey_operation_sequence]
+	return "%s:%s:%s:%d" % [prefix, character_id, durable_operation_nonce, journey_operation_sequence]
 
 func _draw() -> void:
 	if not character_id.is_empty():

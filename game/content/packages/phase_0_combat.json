@@ -1,5 +1,5 @@
 {
-  "package_id": "package.phase_0.combat.v2",
+  "package_id": "package.phase_0.combat.v3",
   "schema_version": "content.schema.v2",
   "compatibility_manifest": { "protocol": "gameplay.protocol.v1", "interface": "combat.interface.v1", "schema": "content.schema.v2", "simulation": "phase_0.combat.v1", "server_content": "server_content.v1", "display": "phase_0.display.v1" },
   "classes": [

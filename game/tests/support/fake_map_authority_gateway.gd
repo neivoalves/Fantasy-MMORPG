@@ -20,6 +20,9 @@ func poll_authority_state() -> Dictionary:
 func refresh_skill_access(_character_id: String) -> Dictionary:
 	return {"accepted": false, "reason": "skill_access_unavailable"}
 
+func refresh_character_state(_character_id: String) -> Dictionary:
+	return {"accepted": true, "character_state_version": "refreshed-version"}
+
 func record_ground_drop_pickup(_character_id: String, drop: Dictionary, journey_state: Dictionary, operation_id: String, _expected_character_version: String) -> Dictionary:
 	if pickup_results.has(operation_id):
 		return pickup_results[operation_id]

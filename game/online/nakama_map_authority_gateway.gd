@@ -55,6 +55,14 @@ func refresh_skill_access(character_id: String) -> Dictionary:
 		"authority_generation": authority_generation
 	})
 
+func refresh_character_state(character_id: String) -> Dictionary:
+	return await _authority_rpc({
+		"action": "refresh_character_state",
+		"character_id": character_id,
+		"instance_id": instance_id,
+		"authority_generation": authority_generation
+	})
+
 func record_skill_book(character_id: String, skill_id: String, book_id: String, operation_id: String, expected_character_version: String) -> Dictionary:
 	return await _authority_rpc({
 		"action": "record_skill_book",
