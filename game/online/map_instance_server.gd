@@ -289,7 +289,14 @@ func _pickup_ground_drop(peer_id: int, operation_id: String) -> void:
 		_send(peer_id, {"type": "pickup_rejected", "reason": reserved.get("reason", "ground_drop_unavailable")})
 		return
 	pending_pickup_operations[receipt_key] = true
+	_keep_ground_drop_reserved(character_id, reserved.drop.drop_id, receipt_key)
 	_record_reserved_ground_drop_pickup(peer_id, character_id, reserved.drop, operation_id, receipt_key)
+
+func _keep_ground_drop_reserved(character_id: String, drop_id: String, receipt_key: String) -> void:
+	while pending_pickup_operations.has(receipt_key) and combat.authority_active:
+		await get_tree().create_timer(1.0).timeout
+		if pending_pickup_operations.has(receipt_key) and combat.authority_active:
+			combat.renew_ground_drop_reservation(character_id, drop_id)
 
 func _record_reserved_ground_drop_pickup(peer_id: int, character_id: String, drop: Dictionary, operation_id: String, receipt_key: String) -> void:
 	var result: Dictionary = await authority_gateway.record_ground_drop_pickup(character_id, drop, combat.journey.durable_state(character_id), operation_id, journey_state_versions.get(character_id, ""))
@@ -312,15 +319,13 @@ func _record_reserved_ground_drop_pickup(peer_id: int, character_id: String, dro
 		pickup_action_receipts[receipt_key] = mismatch
 		_send(peer_id, mismatch)
 		return
-	var refreshed: Dictionary = await authority_gateway.refresh_character_state(character_id)
-	if refreshed.get("accepted") == true:
-		result.character_state_version = refreshed.get("character_state_version", "")
 	var applied := combat.apply_durable_pickup(character_id, drop.drop_id, result.get("journey_state", combat.journey.durable_state(character_id)), result.get("equipment_inventory", []), result.get("equipped_item_ids", {}))
 	if applied.get("accepted") != true:
 		pending_pickup_operations.erase(receipt_key)
 		_send(peer_id, {"type": "pickup_rejected", "reason": applied.get("reason", "pickup_unavailable")})
 		return
 	pending_pickup_operations.erase(receipt_key)
+	result.character_state_version = await _refresh_character_version(character_id)
 	journey_state_versions[character_id] = result.get("character_state_version", journey_state_versions.get(character_id, ""))
 	var collected := {"type": "pickup_collected", "drop": applied.drop, "journey_state": applied.journey_state, "equipment": applied.equipment, "character_state_version": journey_state_versions[character_id]}
 	pickup_action_receipts[receipt_key] = collected
@@ -351,9 +356,7 @@ func _equip_equipment(peer_id: int, item_id: String, operation_id: String) -> vo
 		equipment_action_receipts[receipt_key] = rejection
 		_send(peer_id, rejection)
 		return
-	var refreshed: Dictionary = await authority_gateway.refresh_character_state(character_id)
-	if refreshed.get("accepted") == true:
-		result.character_state_version = refreshed.get("character_state_version", "")
+	result.character_state_version = await _refresh_character_version(character_id)
 	var updated := combat.update_equipment_state(character_id, result.get("equipment_inventory", []), result.get("equipped_item_ids", {}))
 	if updated.get("accepted") != true:
 		_send(peer_id, {"type": "equipment_rejected", "reason": updated.get("reason", "equipment_unavailable")})
@@ -362,6 +365,16 @@ func _equip_equipment(peer_id: int, item_id: String, operation_id: String) -> vo
 	var equipped := {"type": "equipment_equipped", "equipment": updated.equipment, "character_state_version": journey_state_versions[character_id]}
 	equipment_action_receipts[receipt_key] = equipped
 	_send(peer_id, equipped)
+
+func _refresh_character_version(character_id: String) -> String:
+	while combat.authority_active:
+		var refreshed: Dictionary = await authority_gateway.refresh_character_state(character_id)
+		if refreshed.get("accepted") == true:
+			return str(refreshed.get("character_state_version", ""))
+		if not ["nakama_unavailable", "durable_receipt_unavailable"].has(str(refreshed.get("reason", ""))):
+			return ""
+		await get_tree().create_timer(1.0).timeout
+	return ""
 
 func _broadcast_interest_snapshots() -> void:
 	for peer_id in combat.peer_character_ids:
