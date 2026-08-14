@@ -49,6 +49,12 @@ func release(character_id: String, drop_id: String) -> void:
 		_drops[drop_id].reserved_by_character_id = ""
 		_drops[drop_id].reservation_expires_at_tick = 0
 
+func renew_reservation(character_id: String, drop_id: String, current_tick: int) -> bool:
+	if not _drops.has(drop_id) or str(_drops[drop_id].get("reserved_by_character_id", "")) != character_id:
+		return false
+	_drops[drop_id].reservation_expires_at_tick = current_tick + RESERVATION_TICKS
+	return true
+
 func expire_reservations(current_tick: int) -> void:
 	for drop in _drops.values():
 		if not str(drop.get("reserved_by_character_id", "")).is_empty() and current_tick >= int(drop.get("reservation_expires_at_tick", 0)):

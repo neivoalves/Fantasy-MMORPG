@@ -721,7 +721,7 @@ function completeContentCutover(ctx, nk, request) {
     if (!catalogAllowsCharacter(maintenance.target_class_catalog, characterRecords[0].value.character_class, characterRecords[0].value.build_path)) {
       return rejected("content_cutover_migration_incomplete");
     }
-    var migratedCharacter = ensureCharacterSkillState(maintenance.target_class_catalog, characterRecords[0].value);
+    var migratedCharacter = ensureCharacterEquipmentState(ensureCharacterSkillState(maintenance.target_class_catalog, characterRecords[0].value));
     var targetEntry = catalogEntry(maintenance.target_class_catalog, migratedCharacter.character_class);
     var retiredSkillIds = migratedCharacter.learned_skill_ids.filter(function (skillId) { return targetEntry.active_skill_ids.indexOf(skillId) === -1; });
     var retiredSkillBookRecords = migratedCharacter.skill_book_records.filter(function (book) { return targetEntry.dropped_active_skill_ids.indexOf(book.skill_id) === -1; });
@@ -836,6 +836,10 @@ function recordJourneyCheckpoint(nk, request) {
     return rejected("character_unavailable");
   }
   var character = records[0].value;
+  var existingJourneyState = normalizeJourneyCheckpoint(character.journey_state);
+  if (existingJourneyState !== null) {
+    durableState.gold = existingJourneyState.gold;
+  }
   var existingSequence = character.journey_state && typeof character.journey_state.progression_sequence === "number" ? character.journey_state.progression_sequence : -1;
   if (Number(durableState.progression_sequence) <= existingSequence) {
     return accepted({ character_id: request.character_id, checkpoint_sequence: existingSequence, applied: false });
@@ -858,8 +862,8 @@ function recordGroundDropPickup(nk, request) {
   if (prior !== null) {
     return prior.command === "record_ground_drop_pickup" ? JSON.stringify(prior.result) : rejected("durable_operation_conflict");
   }
-  var durableState = normalizeJourneyCheckpoint(request.journey_state);
-  if (durableState === null || durableState.character_id !== request.character_id) {
+  var requestedJourneyState = normalizeJourneyCheckpoint(request.journey_state);
+  if (requestedJourneyState === null || requestedJourneyState.character_id !== request.character_id) {
     return rejected("ground_drop_pickup_invalid");
   }
   var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
@@ -873,6 +877,7 @@ function recordGroundDropPickup(nk, request) {
     return rejected(records.length === 1 ? "character_state_changed" : "character_unavailable");
   }
   var character = ensureCharacterEquipmentState(records[0].value);
+  var durableState = normalizeJourneyCheckpoint(character.journey_state) || requestedJourneyState;
   var drop = request.drop;
   if (typeof drop.drop_id !== "string" || drop.drop_id.length === 0 || typeof drop.kind !== "string") {
     return rejected("ground_drop_pickup_invalid");
@@ -906,10 +911,7 @@ function recordGroundDropPickup(nk, request) {
   } catch (error) {
     return rejected("durable_receipt_unavailable");
   }
-  var refreshed = nk.storageRead([{ collection: "characters", key: character.character_id, userId: accountId }]);
-  var output = JSON.parse(result);
-  output.character_state_version = refreshed.length === 1 ? refreshed[0].version : "";
-  return JSON.stringify(output);
+  return result;
 }
 
 function equipEquipment(nk, request) {
@@ -945,10 +947,7 @@ function equipEquipment(nk, request) {
   } catch (error) {
     return rejected("durable_receipt_unavailable");
   }
-  var refreshed = nk.storageRead([{ collection: "characters", key: character.character_id, userId: accountId }]);
-  var output = JSON.parse(result);
-  output.character_state_version = refreshed.length === 1 ? refreshed[0].version : "";
-  return JSON.stringify(output);
+  return result;
 }
 
 function normalizeJourneyCheckpoint(value) {

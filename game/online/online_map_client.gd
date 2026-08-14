@@ -42,7 +42,7 @@ var snapshots := {}
 var remote_snapshot_buffers := {}
 var latest_server_tick := 0
 var admission_sent := false
-var journey_operation_sequence := 0
+var durable_operation_sequence := 0
 var durable_operation_nonce := ""
 
 func connect_to_map(gameplay_endpoint: String, admission_ticket: String, expected_content_package_id := "", expected_content_package_digest := "", expected_instance_id := "") -> Error:
@@ -270,8 +270,8 @@ func _send(message: Dictionary, transfer_mode := MultiplayerPeer.TRANSFER_MODE_R
 	network_peer.put_packet(JSON.stringify(message).to_utf8_buffer())
 
 func _next_operation_id(prefix: String) -> String:
-	journey_operation_sequence += 1
-	return "%s:%s:%s:%d" % [prefix, character_id, durable_operation_nonce, journey_operation_sequence]
+	durable_operation_sequence += 1
+	return "%s:%s:%s:%d" % [prefix, character_id, durable_operation_nonce, durable_operation_sequence]
 
 func _draw() -> void:
 	if not character_id.is_empty():

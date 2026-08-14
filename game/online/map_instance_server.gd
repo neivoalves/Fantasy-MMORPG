@@ -296,7 +296,7 @@ func _record_reserved_ground_drop_pickup(peer_id: int, character_id: String, dro
 	if result.get("accepted") != true:
 		if str(result.get("reason", "")) in ["nakama_unavailable", "durable_receipt_unavailable"] and combat.authority_active:
 			await get_tree().create_timer(1.0).timeout
-			if combat.authority_active:
+			if combat.authority_active and combat.renew_ground_drop_reservation(character_id, drop.drop_id):
 				_record_reserved_ground_drop_pickup(peer_id, character_id, drop, operation_id, receipt_key)
 				return
 		pending_pickup_operations.erase(receipt_key)
@@ -312,10 +312,9 @@ func _record_reserved_ground_drop_pickup(peer_id: int, character_id: String, dro
 		pickup_action_receipts[receipt_key] = mismatch
 		_send(peer_id, mismatch)
 		return
-	if str(result.get("character_state_version", "")).is_empty():
-		var refreshed: Dictionary = await authority_gateway.refresh_character_state(character_id)
-		if refreshed.get("accepted") == true:
-			result.character_state_version = refreshed.get("character_state_version", "")
+	var refreshed: Dictionary = await authority_gateway.refresh_character_state(character_id)
+	if refreshed.get("accepted") == true:
+		result.character_state_version = refreshed.get("character_state_version", "")
 	var applied := combat.apply_durable_pickup(character_id, drop.drop_id, result.get("journey_state", combat.journey.durable_state(character_id)), result.get("equipment_inventory", []), result.get("equipped_item_ids", {}))
 	if applied.get("accepted") != true:
 		pending_pickup_operations.erase(receipt_key)
@@ -352,10 +351,9 @@ func _equip_equipment(peer_id: int, item_id: String, operation_id: String) -> vo
 		equipment_action_receipts[receipt_key] = rejection
 		_send(peer_id, rejection)
 		return
-	if str(result.get("character_state_version", "")).is_empty():
-		var refreshed: Dictionary = await authority_gateway.refresh_character_state(character_id)
-		if refreshed.get("accepted") == true:
-			result.character_state_version = refreshed.get("character_state_version", "")
+	var refreshed: Dictionary = await authority_gateway.refresh_character_state(character_id)
+	if refreshed.get("accepted") == true:
+		result.character_state_version = refreshed.get("character_state_version", "")
 	var updated := combat.update_equipment_state(character_id, result.get("equipment_inventory", []), result.get("equipped_item_ids", {}))
 	if updated.get("accepted") != true:
 		_send(peer_id, {"type": "equipment_rejected", "reason": updated.get("reason", "equipment_unavailable")})
@@ -388,6 +386,7 @@ func _configure_combat() -> Dictionary:
 	var monster: Dictionary = package.definitions.monsters[0]
 	combat.configure({
 		"authority_generation": authority_generation,
+		"instance_id": instance_id,
 		"movement_speed": 240.0,
 		"character_maximum_health": 100,
 		"character_maximum_mana": 100,

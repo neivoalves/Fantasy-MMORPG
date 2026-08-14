@@ -8,6 +8,7 @@ const GroundDrops = preload("res://online/ground_drops.gd")
 
 var authority_active := true
 var authority_generation := 0
+var instance_id := ""
 var movement_speed := 240.0
 var character_maximum_health := 100
 var character_maximum_mana := 100
@@ -33,6 +34,7 @@ var spawn_region_rotation := 0
 
 func configure(rules: Dictionary) -> void:
 	authority_generation = rules.authority_generation
+	instance_id = str(rules.get("instance_id", instance_id))
 	movement_speed = rules.get("movement_speed", movement_speed)
 	character_maximum_health = rules.get("character_maximum_health", character_maximum_health)
 	character_maximum_mana = rules.get("character_maximum_mana", character_maximum_mana)
@@ -189,6 +191,9 @@ func confirm_ground_drop_collected(character_id: String, drop_id: String) -> Dic
 
 func release_ground_drop_reservation(character_id: String, drop_id: String) -> void:
 	ground_drops.release(character_id, drop_id)
+
+func renew_ground_drop_reservation(character_id: String, drop_id: String) -> bool:
+	return ground_drops.renew_reservation(character_id, drop_id, tick)
 
 func remove_peer(peer_id: int) -> void:
 	if peer_character_ids.has(peer_id):
@@ -697,7 +702,7 @@ func _spawn_pack(pack_size: int, spawn_regions: Array = [], hotspot_id := "", ow
 
 func _spawn_monster_rewards(monster: Dictionary, character_id: String) -> void:
 	var gold := journey.gold_reward(character_id, str(monster.get("hotspot_id", "")))
-	var drop_base_id := "ground-drop:%s:%s" % [monster.monster_id, tick]
+	var drop_base_id := "ground-drop:%s:%s:%s" % [instance_id, monster.monster_id, tick]
 	if gold > 0:
 		ground_drops.spawn({"drop_id": "%s:gold" % drop_base_id, "position": monster.position, "kind": "gold", "gold": gold, "eligible_character_ids": [character_id]})
 	var character: Dictionary = characters.get(character_id, {})
