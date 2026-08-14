@@ -17,6 +17,8 @@ var online_map_client: OnlineMapClient
 var map_admitted := false
 var admitted_character_id := ""
 var selected_active_skill_index := -1
+var pending_skill_books: Array = []
+var learning_skill_book_id := ""
 
 func _ready() -> void:
 	var admission = ContentPackageLoader.admit_from_file(CONTENT_PACKAGE_PATH, RUNTIME_SIMULATION_COMPATIBILITY)
@@ -38,6 +40,7 @@ func _on_character_selected(_account_id: String, character_id: String, session_t
 	map_admission_client = NakamaGameClientScene.new()
 	map_admission_client.session_token = session_token
 	map_admission_client.map_admission_response_received.connect(_on_map_admission_response)
+	map_admission_client.character_response_received.connect(_on_skill_learning_response)
 	add_child(map_admission_client)
 	map_admission_client.request_map_admission("request_admission", _admission_request())
 	hud.show_status("Requesting Map Admission for %s." % active_map.display_name)
@@ -63,17 +66,40 @@ func _connect_to_map_instance(response: Dictionary) -> void:
 		return
 	if is_instance_valid(online_map_client):
 		online_map_client.queue_free()
-	online_map_client = OnlineMapClientScene.new()
+		online_map_client = OnlineMapClientScene.new()
 	online_map_client.admitted.connect(_on_map_admitted)
+	online_map_client.skill_book_awarded.connect(_on_skill_book_awarded)
+	online_map_client.skill_access_updated.connect(_on_skill_access_updated)
 	online_map_client.admission_rejected.connect(func(reason): hud.show_status("Map Admission rejected: %s." % reason))
 	online_map_client.input_rejected.connect(func(reason): hud.show_status("Action rejected: %s." % reason))
 	add_child(online_map_client)
-	if online_map_client.connect_to_map(response.gameplay_endpoint, response.ticket, active_package.package_id, active_content_digest) != OK:
+	if online_map_client.connect_to_map(response.gameplay_endpoint, response.ticket, active_package.package_id, active_content_digest, response.get("instance_id", "")) != OK:
 		hud.show_status("Map Admission unavailable: gameplay transport unreachable.")
 
 func _on_map_admitted(_character_id: String) -> void:
 	map_admitted = true
-	hud.show_status("Character admitted to %s. Left click: Basic Attack. Keys 1–5 select Active Skills; right click casts the selected skill." % active_map.display_name)
+	pending_skill_books = online_map_client.skill_book_records.duplicate(true)
+	hud.show_status("Character admitted to %s. Left click: Basic Attack. Keys 1–5 select Active Skills; right click casts. Press L to learn a Skill Book." % active_map.display_name)
+
+func _on_skill_book_awarded(skill_id: String, skill_book_id: String) -> void:
+	pending_skill_books.append({"skill_id": skill_id, "book_id": skill_book_id})
+	hud.show_status("Skill Book dropped: %s. Press L to learn it." % skill_id)
+
+func _on_skill_access_updated(learned: Array, available: Array, books: Array) -> void:
+	pending_skill_books = books.duplicate(true)
+	hud.show_status("Skill learned. Available Active Skills: %s" % ", ".join(available))
+
+func _on_skill_learning_response(action: String, response: Dictionary) -> void:
+	if action != "learn_skill":
+		return
+	if response.get("accepted") != true:
+		hud.show_status("Skill Book could not be learned: %s" % response.get("reason", "unavailable"))
+		return
+	if not learning_skill_book_id.is_empty():
+		pending_skill_books = pending_skill_books.filter(func(book): return book.get("book_id", "") != learning_skill_book_id)
+	learning_skill_book_id = ""
+	online_map_client.request_skill_access_refresh()
+	hud.show_status("Skill Book learned; refreshing the Map Host skill access.")
 
 func _process(_delta: float) -> void:
 	if map_admitted and is_instance_valid(online_map_client):
@@ -86,6 +112,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		map_admitted = false
 		map_admission_client.request_map_admission("request_reattachment_or_recovery", _admission_request())
 		hud.show_status("Requesting Reattachment or Recovery Admission.")
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_L:
+		if pending_skill_books.is_empty():
+			hud.show_status("No Skill Book is ready to learn.")
+			return
+		var book: Dictionary = pending_skill_books[0]
+		learning_skill_book_id = book.get("book_id", "")
+		map_admission_client.request_characters("learn_skill", {"character_id": admitted_character_id, "skill_id": book.get("skill_id", ""), "skill_book_id": book.get("book_id", ""), "operation_id": "learn:%s" % book.get("book_id", ""), "instance_id": online_map_client.instance_id, "authority_generation": online_map_client.authority_generation, "expected_character_version": online_map_client.character_state_version})
+		hud.show_status("Learning %s..." % book.get("skill_id", ""))
+		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode >= KEY_1 and event.keycode <= KEY_5:
 		selected_active_skill_index = event.keycode - KEY_1
 		if selected_active_skill_index < online_map_client.active_skill_ids.size():

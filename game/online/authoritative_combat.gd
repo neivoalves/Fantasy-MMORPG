@@ -103,12 +103,29 @@ func admit(admission: Dictionary, peer_id: int, spawn_position := Vector2(300.0,
 		"energy": energy, "agility": agility, "melee_reach_bonus": float(build_path.get("melee_reach_bonus", 0)), "incoming_damage_reduction": float(build_path.get("incoming_damage_reduction", 0)),
 		"damage_bonus": float(build_path.get("damage_bonus", 0)), "basic_attack_cooldown_multiplier": float(build_path.get("basic_attack_cooldown_multiplier", 1)),
 		"available_skill_ids": available_skill_ids.duplicate(), "learned_skill_ids": learned_skill_ids.duplicate(),
+		"skill_book_records": admission.get("skill_book_records", []).duplicate(true),
 		"input": Vector2.ZERO, "last_sequence": -1, "next_action_request_tick": 0,
 		"cooldowns": {}, "basic_attack_target_id": "", "dead_until_tick": 0,
 		"barrier_contributions": {}, "effects": {}, "channels": [], "pending_active": {}
 	}
 	peer_character_ids[peer_id] = character_id
-	return {"accepted": true, "character_id": character_id, "class_id": class_id, "active_skill_ids": available_skill_ids, "tick": tick}
+	return {"accepted": true, "character_id": character_id, "class_id": class_id, "active_skill_ids": kit.active_skill_ids, "available_skill_ids": available_skill_ids, "learned_skill_ids": learned_skill_ids, "skill_book_records": characters[character_id].skill_book_records, "tick": tick}
+
+func update_skill_access(character_id: String, available_skill_ids: Array, learned_skill_ids: Array = []) -> Dictionary:
+	if not characters.has(character_id):
+		return _rejected("character_unavailable")
+	var character: Dictionary = characters[character_id]
+	var kit: Dictionary = class_definitions.get(character.class_id, {})
+	for skill_id in available_skill_ids:
+		if not kit.get("active_skill_ids", []).has(skill_id):
+			return _rejected("skill_access_invalid")
+	for skill_id in learned_skill_ids:
+		if not kit.get("active_skill_ids", []).has(skill_id):
+			return _rejected("skill_access_invalid")
+	character.available_skill_ids = available_skill_ids.duplicate()
+	if not learned_skill_ids.is_empty():
+		character.learned_skill_ids = learned_skill_ids.duplicate()
+	return {"accepted": true, "available_skill_ids": character.available_skill_ids}
 
 func remove_peer(peer_id: int) -> void:
 	if peer_character_ids.has(peer_id):
@@ -172,14 +189,14 @@ func character_state(character_id: String) -> Dictionary:
 func monster_state(monster_id: String) -> Dictionary:
 	return monsters.get(monster_id, {})
 
-func skill_book_reward(character_id: String, monster_id: String) -> Dictionary:
+func skill_book_reward(character_id: String, monster_id: String, defeat_tick := -1) -> Dictionary:
 	if not characters.has(character_id):
 		return {}
 	var character: Dictionary = characters[character_id]
 	var kit: Dictionary = class_definitions.get(character.class_id, {})
 	for skill_id in kit.get("dropped_active_skill_ids", []):
 		if not character.get("learned_skill_ids", []).has(skill_id):
-			return {"skill_id": skill_id, "skill_book_id": "skill-book:%s:%s:%s" % [character_id, monster_id, skill_id]}
+			return {"skill_id": skill_id, "skill_book_id": "skill-book:%s:%s:%s:%s" % [character_id, monster_id, skill_id, defeat_tick]}
 	return {}
 
 func living_monster_count() -> int:

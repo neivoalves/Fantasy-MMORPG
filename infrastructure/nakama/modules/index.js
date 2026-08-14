@@ -51,18 +51,24 @@ function mapAuthorityRpc(ctx, logger, nk, payload) {
   if (request === null || typeof ctx.env.FANTASY_MAP_AUTHORITY_KEY !== "string" || ctx.env.FANTASY_MAP_AUTHORITY_KEY.length === 0 || request.map_authority_key !== ctx.env.FANTASY_MAP_AUTHORITY_KEY) {
     return rejected("map_authority_unauthorized");
   }
-  if (["register_instance", "begin_content_cutover", "complete_content_cutover"].indexOf(request.action) === -1 && !hasCurrentAuthorityLease(nk, request)) {
+  if (["register_instance", "backfill_character_directory", "begin_content_cutover", "complete_content_cutover"].indexOf(request.action) === -1 && !hasCurrentAuthorityLease(nk, request)) {
     return rejected("authority_stale");
   }
   switch (request.action) {
     case "register_instance":
       return registerMapInstance(ctx, nk, request);
+    case "backfill_character_directory":
+      return backfillCharacterDirectory(nk, request);
     case "redeem_admission":
       return redeemMapAdmission(nk, request);
     case "report_authority_state":
       return reportAuthorityState(nk, request);
     case "renew_authority_lease":
       return renewAuthorityLease(nk, request);
+    case "poll_authority_state":
+      return pollAuthorityState(nk, request);
+    case "refresh_skill_access":
+      return refreshSkillAccess(nk, request);
     case "begin_content_cutover":
       return beginContentCutover(ctx, nk, request);
     case "complete_content_cutover":
@@ -319,7 +325,7 @@ function createCharacter(ctx, nk, request) {
       userWrite("characters", characterId, ctx.userId, character),
       serverWrite("character_names", normalizedName, { character_id: characterId }, "*"),
       serverWrite("character_directory", characterId, { character_id: characterId, account_id: ctx.userId }, "*"),
-      serverWrite("character_directory_index", "active", { character_ids: characterIds }, directoryRecords.length === 1 ? directoryRecords[0].version : "*")
+      serverWrite("character_directory_index", "active", { character_ids: characterIds, complete: true, inventory_version: 1, inventory_digest: nk.sha256Hash(JSON.stringify(characterIds.slice().sort())), inventory_digest_mode: "character_ids" }, directoryRecords.length === 1 ? directoryRecords[0].version : "*")
     ]);
   } catch (error) {
     return rejected("character_name_unavailable");
@@ -328,20 +334,34 @@ function createCharacter(ctx, nk, request) {
 }
 
 function learnSkill(ctx, nk, request) {
-  if (!validOperationRequest(request) || typeof request.character_id !== "string" || typeof request.skill_id !== "string" || typeof request.skill_book_id !== "string") {
+  if (!validOperationRequest(request) || typeof request.character_id !== "string" || typeof request.skill_id !== "string" || typeof request.skill_book_id !== "string" || typeof request.instance_id !== "string" || typeof request.authority_generation !== "number" || typeof request.expected_character_version !== "string") {
     return rejected("skill_learning_invalid");
   }
   var prior = readOperationReceipt(nk, request.operation_id);
   if (prior !== null) {
+    if (prior.command !== "learn_skill") {
+      return rejected("durable_operation_conflict");
+    }
     return JSON.stringify(prior.result);
   }
   function terminal(result) {
-    try { nk.storageWrite([serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "learn_skill", result: JSON.parse(result), completed_at: Date.now() }, "*")]); } catch (error) {}
-    return result;
+    try {
+      nk.storageWrite([serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "learn_skill", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")]);
+      return result;
+    } catch (error) {
+      return rejected("durable_receipt_unavailable");
+    }
   }
   var records = nk.storageRead([{ collection: "characters", key: request.character_id, userId: ctx.userId }]);
   if (records.length !== 1) {
     return terminal(rejected("character_unavailable"));
+  }
+  var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
+  if (sessions.length !== 1 || sessions[0].value.account_id !== ctx.userId || sessions[0].value.state !== "Admitted" || sessions[0].value.live_admission === undefined || sessions[0].value.live_admission.instance_id !== request.instance_id || sessions[0].value.live_admission.authority_generation !== request.authority_generation) {
+    return terminal(rejected("gameplay_session_unavailable"));
+  }
+  if (records[0].version !== request.expected_character_version) {
+    return terminal(rejected("character_state_changed"));
   }
   var character = records[0].value;
   var catalog = activeContentCatalog(ctx, nk);
@@ -362,9 +382,9 @@ function learnSkill(ctx, nk, request) {
   character.skill_book_ids = character.skill_book_records.map(function (book) { return book.book_id; });
   var result = accepted({ character_id: character.character_id, learned_skill_ids: character.learned_skill_ids });
   try {
-    nk.storageWrite([userWrite("characters", character.character_id, ctx.userId, character, records[0].version), serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "learn_skill", result: JSON.parse(result), completed_at: Date.now() }, "*")]);
+    nk.storageWrite([userWrite("characters", character.character_id, ctx.userId, character, records[0].version), serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "learn_skill", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")]);
   } catch (error) {
-    return terminal(rejected("skill_learning_conflict"));
+    return rejected("durable_receipt_unavailable");
   }
   return result;
 }
@@ -508,6 +528,73 @@ function registerMapInstance(ctx, nk, request) {
   return accepted({ instance_id: instance.instance_id, authority_generation: instance.authority_generation, authority_lease: authorityLease });
 }
 
+function backfillCharacterDirectory(nk, request) {
+  if (!validOperationRequest(request) || request.inventory_complete !== true || typeof request.inventory_digest !== "string" || !/^[a-f0-9]{64}$/.test(request.inventory_digest) || !Array.isArray(request.character_entries) || request.character_entries.length === 0) {
+    return rejected("content_cutover_migration_inventory_required");
+  }
+  var prior = readOperationReceipt(nk, request.operation_id);
+  if (prior !== null) {
+    return prior.command === "backfill_character_directory" ? JSON.stringify(prior.result) : rejected("durable_operation_conflict");
+  }
+  var digestEntries = request.character_entries.slice().sort(function (left, right) { return String(left.character_id).localeCompare(String(right.character_id)); });
+  if (nk.sha256Hash(JSON.stringify(digestEntries)) !== request.inventory_digest) {
+    return rejected("content_cutover_migration_inventory_required");
+  }
+  var directoryRecords = nk.storageRead([serverKey("character_directory_index", "active")]);
+  var existingIds = directoryRecords.length === 1 && Array.isArray(directoryRecords[0].value.character_ids) ? directoryRecords[0].value.character_ids.slice() : [];
+  var seen = {};
+  for (var existingIndex = 0; existingIndex < existingIds.length; existingIndex += 1) {
+    seen[existingIds[existingIndex]] = true;
+  }
+  var writes = [];
+  for (var index = 0; index < request.character_entries.length; index += 1) {
+    var entry = request.character_entries[index];
+    if (entry === null || typeof entry !== "object" || typeof entry.character_id !== "string" || typeof entry.account_id !== "string" || entry.character_id === "" || entry.account_id === "") {
+      return rejected("content_cutover_migration_inventory_required");
+    }
+    var characters = nk.storageRead([{ collection: "characters", key: entry.character_id, userId: entry.account_id }]);
+    if (characters.length !== 1) {
+      return rejected("content_cutover_migration_inventory_required");
+    }
+    var directoryEntry = nk.storageRead([serverKey("character_directory", entry.character_id)]);
+    if (directoryEntry.length === 1 && (directoryEntry[0].value.account_id !== entry.account_id || directoryEntry[0].value.character_id !== entry.character_id)) {
+      return rejected("content_cutover_migration_inventory_conflict");
+    }
+    if (directoryEntry.length !== 1) {
+      writes.push(serverWrite("character_directory", entry.character_id, { character_id: entry.character_id, account_id: entry.account_id }, "*"));
+    }
+    if (!seen[entry.character_id]) {
+      existingIds.push(entry.character_id);
+      seen[entry.character_id] = true;
+    }
+  }
+  var result = accepted({ character_ids: existingIds, complete: true, inventory_digest: request.inventory_digest });
+  writes.push(serverWrite("character_directory_index", "active", { character_ids: existingIds, complete: true, inventory_version: 1, inventory_digest: request.inventory_digest, inventory_digest_mode: "directory_entries" }, directoryRecords.length === 1 ? directoryRecords[0].version : "*"));
+  writes.push(serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "backfill_character_directory", result: JSON.parse(result), inventory_digest: request.inventory_digest, completed_at: Date.now() }, "*"));
+  try {
+    nk.storageWrite(writes);
+  } catch (error) {
+    return rejected("content_cutover_migration_inventory_conflict");
+  }
+  return result;
+}
+
+function inventoryDigest(nk, characterIds, mode) {
+  if (mode === "character_ids") {
+    return nk.sha256Hash(JSON.stringify(characterIds.slice().sort()));
+  }
+  var entries = [];
+  for (var index = 0; index < characterIds.length; index += 1) {
+    var records = nk.storageRead([serverKey("character_directory", characterIds[index])]);
+    if (records.length !== 1) {
+      return "";
+    }
+    entries.push({ character_id: records[0].value.character_id, account_id: records[0].value.account_id });
+  }
+  entries.sort(function (left, right) { return String(left.character_id).localeCompare(String(right.character_id)); });
+  return nk.sha256Hash(JSON.stringify(entries));
+}
+
 function renewAuthorityLease(nk, request) {
   var records = nk.storageRead([serverKey("map_instances", request.instance_id)]);
   if (records.length !== 1 || records[0].value.authority_generation !== request.authority_generation || records[0].value.lifecycle !== "Available") {
@@ -535,6 +622,10 @@ function beginContentCutover(ctx, nk, request) {
   var maintenanceId = nk.uuidv4();
   var directory = nk.storageRead([serverKey("map_instance_directory", "active")]);
   var instanceIds = directory.length === 1 ? directory[0].value.instance_ids : [];
+  var characterDirectory = nk.storageRead([serverKey("character_directory_index", "active")]);
+  if (characterDirectory.length !== 1 || characterDirectory[0].value.complete !== true || typeof characterDirectory[0].value.inventory_digest !== "string" || !/^[a-f0-9]{64}$/.test(characterDirectory[0].value.inventory_digest) || ["character_ids", "directory_entries"].indexOf(characterDirectory[0].value.inventory_digest_mode) === -1 || !Array.isArray(characterDirectory[0].value.character_ids) || inventoryDigest(nk, characterDirectory[0].value.character_ids, characterDirectory[0].value.inventory_digest_mode) !== characterDirectory[0].value.inventory_digest) {
+    return rejected("content_cutover_migration_inventory_required");
+  }
   var writes = [];
   var drainingInstanceIds = [];
   var endedSessionIds = [];
@@ -550,12 +641,13 @@ function beginContentCutover(ctx, nk, request) {
       drainingInstanceIds.push(instance.instance_id);
     }
   }
-  var characterDirectory = nk.storageRead([serverKey("character_directory_index", "active")]);
-  var characterIds = characterDirectory.length === 1 ? characterDirectory[0].value.character_ids : [];
+  var characterIds = characterDirectory[0].value.character_ids;
   var migrationCharacterIds = characterIds.slice();
   for (var characterIndex = 0; characterIndex < characterIds.length; characterIndex += 1) {
     var directoryRecords = nk.storageRead([serverKey("character_directory", characterIds[characterIndex])]);
-    if (directoryRecords.length !== 1) { continue; }
+    if (directoryRecords.length !== 1) {
+      return rejected("content_cutover_migration_inventory_required");
+    }
     var directoryEntry = directoryRecords[0].value;
     var sessionRecords = nk.storageRead([serverKey("gameplay_sessions_by_character", directoryEntry.character_id)]);
     if (sessionRecords.length !== 1) {
@@ -607,7 +699,9 @@ function completeContentCutover(ctx, nk, request) {
   var characterIds = maintenance.migration_character_ids || [];
   for (var characterIndex = 0; characterIndex < characterIds.length; characterIndex += 1) {
     var directoryRecords = nk.storageRead([serverKey("character_directory", characterIds[characterIndex])]);
-    if (directoryRecords.length !== 1) { continue; }
+    if (directoryRecords.length !== 1) {
+      return rejected("content_cutover_migration_incomplete");
+    }
     var directoryEntry = directoryRecords[0].value;
     var characterRecords = nk.storageRead([{ collection: "characters", key: directoryEntry.character_id, userId: directoryEntry.account_id }]);
     if (characterRecords.length !== 1) {
@@ -618,12 +712,16 @@ function completeContentCutover(ctx, nk, request) {
     }
     var migratedCharacter = ensureCharacterSkillState(maintenance.target_class_catalog, characterRecords[0].value);
     var targetEntry = catalogEntry(maintenance.target_class_catalog, migratedCharacter.character_class);
+    var retiredSkillIds = migratedCharacter.learned_skill_ids.filter(function (skillId) { return targetEntry.active_skill_ids.indexOf(skillId) === -1; });
+    var retiredSkillBookRecords = migratedCharacter.skill_book_records.filter(function (book) { return targetEntry.dropped_active_skill_ids.indexOf(book.skill_id) === -1; });
     migratedCharacter.learned_skill_ids = migratedCharacter.learned_skill_ids.filter(function (skillId) { return targetEntry.active_skill_ids.indexOf(skillId) !== -1; });
     if (migratedCharacter.learned_skill_ids.indexOf(targetEntry.shop_active_skill_id) === -1) {
       migratedCharacter.learned_skill_ids.unshift(targetEntry.shop_active_skill_id);
     }
     migratedCharacter.skill_book_records = migratedCharacter.skill_book_records.filter(function (book) { return targetEntry.dropped_active_skill_ids.indexOf(book.skill_id) !== -1; });
     migratedCharacter.skill_book_ids = migratedCharacter.skill_book_records.map(function (book) { return book.book_id; });
+    migratedCharacter.retired_skill_ids = retiredSkillIds;
+    migratedCharacter.retired_skill_book_records = retiredSkillBookRecords;
     migratedCharacter = ensureCharacterSkillState(maintenance.target_class_catalog, migratedCharacter);
     migratedCharacter.content_package_id = maintenance.target_package_id;
     migratedCharacter.content_package_digest = maintenance.target_digest;
@@ -654,36 +752,99 @@ function completeContentCutover(ctx, nk, request) {
 }
 
 function recordSkillBook(nk, request) {
-  if (!validOperationRequest(request) || typeof request.character_id !== "string" || typeof request.skill_id !== "string" || typeof request.skill_book_id !== "string") {
+  if (!validOperationRequest(request) || typeof request.character_id !== "string" || typeof request.skill_id !== "string" || typeof request.skill_book_id !== "string" || typeof request.expected_character_version !== "string") {
     return rejected("skill_book_invalid");
   }
   var prior = readOperationReceipt(nk, request.operation_id);
   if (prior !== null) {
+    if (prior.command !== "record_skill_book") {
+      return rejected("durable_operation_conflict");
+    }
     return JSON.stringify(prior.result);
+  }
+  function terminal(result) {
+    try {
+      nk.storageWrite([serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "record_skill_book", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")]);
+      return result;
+    } catch (error) {
+      return rejected("durable_receipt_unavailable");
+    }
   }
   var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
   if (sessions.length !== 1 || sessions[0].value.state !== "Admitted" || sessions[0].value.live_admission === undefined || sessions[0].value.live_admission.instance_id !== request.instance_id || sessions[0].value.live_admission.authority_generation !== request.authority_generation) {
-    return rejected("gameplay_session_unavailable");
+    return terminal(rejected("gameplay_session_unavailable"));
   }
   var instanceRecord = readMapInstanceRecord(nk, request.instance_id);
   var instance = instanceRecord === null ? null : instanceRecord.value;
   var characters = nk.storageRead([{ collection: "characters", key: request.character_id, userId: sessions[0].value.account_id }]);
   var entry = instance === null ? null : catalogEntry(instance.class_catalog, characters.length === 1 ? characters[0].value.character_class : "");
   if (characters.length !== 1 || entry === null || entry.dropped_active_skill_ids.indexOf(request.skill_id) === -1) {
-    return rejected("skill_book_invalid");
+    return terminal(rejected("skill_book_invalid"));
+  }
+  if (characters[0].version !== request.expected_character_version) {
+    return terminal(rejected("character_state_changed"));
   }
   var character = ensureCharacterSkillState(instance.class_catalog, characters[0].value);
-  if (!character.skill_book_records.some(function (book) { return book.book_id === request.skill_book_id; })) {
+  var existingBook = character.skill_book_records.filter(function (book) { return book.book_id === request.skill_book_id; });
+  if (existingBook.length > 0 && existingBook[0].skill_id !== request.skill_id) {
+    return terminal(rejected("skill_book_conflict"));
+  }
+  var characterChanged = existingBook.length === 0;
+  if (characterChanged) {
     character.skill_book_records.push({ book_id: request.skill_book_id, skill_id: request.skill_id, awarded_at: Date.now() });
   }
   character.skill_book_ids = character.skill_book_records.map(function (book) { return book.book_id; });
   var result = accepted({ character_id: character.character_id, skill_book_id: request.skill_book_id, skill_id: request.skill_id });
   try {
-    nk.storageWrite([userWrite("characters", character.character_id, sessions[0].value.account_id, character, characters[0].version), serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "record_skill_book", result: JSON.parse(result), completed_at: Date.now() }, "*")]);
+    var writes = [serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "record_skill_book", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")];
+    if (characterChanged) {
+      writes.unshift(userWrite("characters", character.character_id, sessions[0].value.account_id, character, characters[0].version));
+    }
+    nk.storageWrite(writes);
   } catch (error) {
-    return rejected("skill_book_conflict");
+    return rejected("durable_receipt_unavailable");
   }
   return result;
+}
+
+function pollAuthorityState(nk, request) {
+  var records = nk.storageRead([serverKey("map_instances", request.instance_id)]);
+  if (records.length !== 1 || records[0].value.authority_generation !== request.authority_generation) {
+    return rejected("authority_stale");
+  }
+  var instance = records[0].value;
+  return accepted({
+    instance_id: instance.instance_id,
+    lifecycle: instance.lifecycle,
+    authority_generation: instance.authority_generation,
+    authority_lease_expires_at: instance.authority_lease_expires_at,
+    content_package_id: instance.content_package_id,
+    content_package_digest: instance.content_package_digest
+  });
+}
+
+function refreshSkillAccess(nk, request) {
+  if (typeof request.character_id !== "string") {
+    return rejected("character_unavailable");
+  }
+  var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
+  if (sessions.length !== 1 || sessions[0].value.state !== "Admitted" || sessions[0].value.live_admission === undefined || sessions[0].value.live_admission.instance_id !== request.instance_id || sessions[0].value.live_admission.authority_generation !== request.authority_generation) {
+    return rejected("gameplay_session_unavailable");
+  }
+  var accountId = sessions[0].value.account_id;
+  var records = nk.storageRead([{ collection: "characters", key: request.character_id, userId: accountId }]);
+  var instanceRecord = readMapInstanceRecord(nk, request.instance_id);
+  if (records.length !== 1 || instanceRecord === null) {
+    return rejected("character_unavailable");
+  }
+  var character = ensureCharacterSkillState(instanceRecord.value.class_catalog, records[0].value);
+  return accepted({
+    character_id: character.character_id,
+    learned_skill_ids: character.learned_skill_ids,
+    available_skill_ids: characterAvailableSkills(character),
+    skill_book_records: character.skill_book_records,
+    character_state_version: records[0].version
+  });
 }
 
 function validOperationRequest(request) {
@@ -758,7 +919,7 @@ function redeemMapAdmission(nk, request) {
   delete session.pending_ticket_expires_at;
   session.live_admission = mapAdmissionFromTicket(ticket);
   ticket.consumed_by = request.redemption_operation_id;
-  ticket.redemption_result = admissionResult(session, ticket, character);
+  ticket.redemption_result = admissionResult(session, ticket, character, characterRecords[0].version);
   if (ticket.reserves_capacity === true) {
     instance.reservation_count -= 1;
     instance.live_admission_count += 1;
@@ -870,7 +1031,7 @@ function admissionOffer(session, ticket, ticketRecord) {
   return offer;
 }
 
-function admissionResult(session, ticket, character) {
+function admissionResult(session, ticket, character, characterVersion) {
   var result = {
     session_id: session.session_id,
     state: session.state,
@@ -881,7 +1042,9 @@ function admissionResult(session, ticket, character) {
     character_class: character.character_class,
     build_path: character.build_path,
     learned_skill_ids: character.learned_skill_ids || [],
-    available_skill_ids: characterAvailableSkills(character)
+    available_skill_ids: characterAvailableSkills(character),
+    skill_book_records: character.skill_book_records || [],
+    character_state_version: characterVersion
   };
   if (ticket.admission_kind === "recovery") {
     result.primary_hub = ticket.primary_hub;

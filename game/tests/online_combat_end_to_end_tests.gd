@@ -18,6 +18,8 @@ func _init() -> void:
 
 func _run() -> void:
 	var gateway = FakeMapAuthorityGateway.new()
+	gateway.content_package_id = "test-package"
+	gateway.content_package_digest = "test-digest"
 	gateway.tickets = {
 		"ticket.one": {"accepted": true, "character_id": "character.one", "authority_generation": 7},
 		"ticket.two": {"accepted": true, "character_id": "character.two", "authority_generation": 7}
@@ -32,8 +34,8 @@ func _run() -> void:
 	first_client.input_rejected.connect(func(reason): rejections.append(reason))
 	get_root().add_child(first_client)
 	get_root().add_child(second_client)
-	_expect(first_client.connect_to_map("127.0.0.1:%d" % PORT, "ticket.one") == OK, "the first client connects over ENet")
-	_expect(second_client.connect_to_map("127.0.0.1:%d" % PORT, "ticket.two") == OK, "the second client connects over ENet")
+	_expect(first_client.connect_to_map("127.0.0.1:%d" % PORT, "ticket.one", "test-package", "test-digest", "test-instance") == OK, "the first client connects over ENet")
+	_expect(second_client.connect_to_map("127.0.0.1:%d" % PORT, "ticket.two", "test-package", "test-digest", "test-instance") == OK, "the second client connects over ENet")
 	_expect(unadmitted_peer.create_client("127.0.0.1", PORT) == OK, "a non-admitted transport client can reach the Map Host")
 	await _pump(30)
 	_expect(not first_client.character_id.is_empty() and not second_client.character_id.is_empty(), "two admitted characters are redeemed by the Godot Map Host")
@@ -59,6 +61,9 @@ func _run() -> void:
 	_expect(rejections.has("impossible_movement"), "the Map Host rejects impossible movement over ENet")
 	_expect(rejections.has("authority_stale"), "the Map Host rejects stale-authority input over ENet")
 	_expect(rejections.has("impossible_action_rate"), "the Map Host rejects impossible action-rate input over ENet")
+	gateway.lifecycle = "Draining"
+	await _pump(20)
+	_expect(not server.combat.authority_active, "the Map Host fences live simulation promptly when Nakama begins Content Cutover")
 	_cleanup()
 	quit(1 if failures > 0 else 0)
 
@@ -83,6 +88,9 @@ func _unadmitted_rejection() -> String:
 func _rules() -> Dictionary:
 	return {
 		"authority_generation": 7,
+		"instance_id": "test-instance",
+		"content_package_id": "test-package",
+		"content_package_digest": "test-digest",
 		"movement_speed": 240.0,
 		"basic_damage": 50,
 		"basic_range": 64.0,

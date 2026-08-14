@@ -30,8 +30,10 @@ separate authenticated player RPC for listing, creating, and selecting a
 character. It also persists the shop-learned Active Skill, Skill Book inventory,
 Skill Access Progress, and learned/available skill projection. `learn_skill`
 consumes a server-issued Skill Book and enforces Qualifying Energy; Map Hosts
-record loot with `map_authority`'s `record_skill_book` action. Godot never has
-the runtime key and cannot create a Game Account or grant skills.
+record loot with `map_authority`'s `record_skill_book` action. During play the
+Map Host sends the awarded book to the player; the player presses `L` to call
+`learn_skill`, after which the host refreshes the authoritative skill projection.
+Godot never has the runtime key and cannot create a Game Account or grant skills.
 
 `map_admissions` is the authenticated player interface that issues opaque Map
 Admission or Reattachment Tickets. `map_authority` is the separate Map-server
@@ -48,7 +50,15 @@ the target package, compatibility manifest, and class/skill catalog;
 admissions, migrates every indexed character through the target catalog, closes
 old instances, activates the new immutable package identity, and writes
 `content_cutover_evidence`. No Map Admission is issued while the activation
-record is in `Maintenance`.
+record is in `Maintenance`. A running Map Host polls its authority state every
+15 simulation ticks and fences its ENet server as soon as Nakama marks the
+instance `Draining`; cutover also fails closed unless the durable character
+directory inventory is present for migration.
+For a pre-existing deployment whose directory was created before this marker,
+an operator must first call `backfill_character_directory` with the complete
+trusted character/account inventory, an inventory digest, and the explicit
+completion marker; the cutover is rejected until that backfill is marked
+complete and its digest recomputes.
 
 The Cloudflare Account Portal supplies the trusted coarse territory result and
 uses Resend to send the verification link. See

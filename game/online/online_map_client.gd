@@ -8,9 +8,12 @@ const INTERPOLATION_DELAY_TICKS := 2
 signal admitted(character_id: String)
 signal admission_rejected(reason: String)
 signal input_rejected(reason: String)
+signal skill_book_awarded(skill_id: String, skill_book_id: String)
+signal skill_access_updated(learned_skill_ids: Array, available_skill_ids: Array, skill_book_records: Array)
 
 var network_peer := ENetMultiplayerPeer.new()
 var ticket := ""
+var instance_id := ""
 var content_package_id := ""
 var content_package_digest := ""
 var authority_generation := 0
@@ -23,6 +26,9 @@ var pending_action_target_id := ""
 var pending_action_target_character_id := ""
 var pending_action_ground := Vector2.ZERO
 var active_skill_ids: Array = []
+var learned_skill_ids: Array = []
+var skill_book_records: Array = []
+var character_state_version := ""
 var predicted_position := Vector2(300.0, 390.0)
 var prediction_accumulator := 0.0
 var snapshots := {}
@@ -30,11 +36,12 @@ var remote_snapshot_buffers := {}
 var latest_server_tick := 0
 var admission_sent := false
 
-func connect_to_map(gameplay_endpoint: String, admission_ticket: String, expected_content_package_id := "", expected_content_package_digest := "") -> Error:
+func connect_to_map(gameplay_endpoint: String, admission_ticket: String, expected_content_package_id := "", expected_content_package_digest := "", expected_instance_id := "") -> Error:
 	var parts := gameplay_endpoint.rsplit(":", true, 1)
 	if parts.size() != 2:
 		return ERR_INVALID_PARAMETER
 	ticket = admission_ticket
+	instance_id = expected_instance_id
 	content_package_id = expected_content_package_id
 	content_package_digest = expected_content_package_digest
 	return network_peer.create_client(parts[0], int(parts[1]))
@@ -52,6 +59,10 @@ func request_active_skill(action_id: String, monster_id := "", ground := Vector2
 	pending_action_target_id = monster_id
 	pending_action_target_character_id = target_character_id
 	pending_action_ground = ground
+
+func request_skill_access_refresh() -> void:
+	if not character_id.is_empty():
+		_send({"type": "refresh_skill_access"})
 
 func monster_at(point: Vector2) -> String:
 	for entity_id in snapshots:
@@ -97,11 +108,28 @@ func _handle_server_message(message: Dictionary) -> void:
 			character_id = message.character_id
 			authority_generation = message.authority_generation
 			active_skill_ids = message.get("active_skill_ids", [])
+			learned_skill_ids = message.get("learned_skill_ids", [])
+			skill_book_records = message.get("skill_book_records", [])
+			character_state_version = message.get("character_state_version", "")
+			active_skill_ids = message.get("available_skill_ids", active_skill_ids)
+			character_state_version = message.get("character_state_version", character_state_version)
 			admitted.emit(character_id)
 		"admission_rejected":
 			admission_rejected.emit(message.reason)
 		"input_rejected":
 			input_rejected.emit(message.reason)
+		"skill_book_awarded":
+			skill_book_records.append({"book_id": message.get("skill_book_id", ""), "skill_id": message.get("skill_id", "")})
+			character_state_version = message.get("character_state_version", character_state_version)
+			skill_book_awarded.emit(message.get("skill_id", ""), message.get("skill_book_id", ""))
+		"skill_access_updated":
+			learned_skill_ids = message.get("learned_skill_ids", learned_skill_ids)
+			active_skill_ids = message.get("available_skill_ids", active_skill_ids)
+			skill_book_records = message.get("skill_book_records", skill_book_records)
+			character_state_version = message.get("character_state_version", character_state_version)
+			skill_access_updated.emit(learned_skill_ids, active_skill_ids, skill_book_records)
+		"skill_access_rejected":
+			input_rejected.emit(message.get("reason", "skill_access_unavailable"))
 		"snapshot":
 			_receive_snapshot(message.snapshot)
 
@@ -170,6 +198,8 @@ func _interpolate_remote_entities() -> void:
 		snapshots[entity_id] = rendered
 
 func _send(message: Dictionary, transfer_mode := MultiplayerPeer.TRANSFER_MODE_RELIABLE) -> void:
+	if network_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return
 	network_peer.set_transfer_mode(transfer_mode)
 	network_peer.put_packet(JSON.stringify(message).to_utf8_buffer())
 

@@ -6,6 +6,7 @@ const ContentPackageLoader = preload("res://scripts/content_package.gd")
 
 const SNAPSHOT_INTERVAL_TICKS := 2
 const LEASE_RENEWAL_TICKS := 900
+const AUTHORITY_POLL_TICKS := 15
 
 signal started(result: Dictionary)
 signal server_event(event: Dictionary)
@@ -21,6 +22,8 @@ var authority_generation := 0
 var content_package_id := ""
 var content_package_digest := ""
 var processed_combat_event_count := 0
+var authority_poll_in_flight := false
+var pending_skill_reward_ids := {}
 
 func start(instance: Dictionary, gateway: NakamaMapAuthorityGateway) -> void:
 	authority_gateway = gateway
@@ -51,7 +54,11 @@ func start(instance: Dictionary, gateway: NakamaMapAuthorityGateway) -> void:
 func start_for_test(port: int, gateway: NakamaMapAuthorityGateway, rules: Dictionary) -> Dictionary:
 	authority_gateway = gateway
 	gameplay_port = port
+	instance_id = rules.get("instance_id", "test-instance")
 	authority_generation = rules.authority_generation
+	authority_gateway.authority_generation = authority_generation
+	content_package_id = rules.get("content_package_id", "")
+	content_package_digest = rules.get("content_package_digest", "")
 	combat.configure(rules)
 	authority_gateway.admission_redeemed.connect(_on_admission_redeemed)
 	authority_gateway.authority_lost.connect(_on_authority_lost)
@@ -73,15 +80,20 @@ func _process(delta: float) -> void:
 		combat.step()
 		for event in combat.events.slice(processed_combat_event_count):
 			if event.type == "monster_defeated":
-				var reward := combat.skill_book_reward(event.character_id, event.monster_id)
-				if not reward.is_empty():
-					var operation_id := "skill-book-drop:%s:%s:%s" % [instance_id, event.character_id, event.monster_id]
-					authority_gateway.record_skill_book(event.character_id, reward.skill_id, reward.skill_book_id, operation_id)
+				var reward := combat.skill_book_reward(event.character_id, event.monster_id, event.tick)
+				var pending_for_character: Array = pending_skill_reward_ids.get(event.character_id, [])
+				if not reward.is_empty() and not pending_for_character.has(reward.skill_id):
+					pending_for_character.append(reward.skill_id)
+					pending_skill_reward_ids[event.character_id] = pending_for_character
+					var operation_id := "skill-book-drop:%s:%s:%s:%s" % [instance_id, event.character_id, event.monster_id, event.tick]
+					_record_skill_book_reward(event, reward, operation_id)
 		processed_combat_event_count = combat.events.size()
 		if combat.tick % SNAPSHOT_INTERVAL_TICKS == 0:
 			_broadcast_interest_snapshots()
 		if combat.tick > 0 and combat.tick % LEASE_RENEWAL_TICKS == 0:
 			authority_gateway.renew_authority_lease()
+		if combat.tick > 0 and combat.tick % AUTHORITY_POLL_TICKS == 0 and not authority_poll_in_flight:
+			_poll_authority_state()
 
 func _handle_client_message(peer_id: int, message: Dictionary) -> void:
 	if message.get("type") == "admit":
@@ -94,6 +106,10 @@ func _handle_client_message(peer_id: int, message: Dictionary) -> void:
 		var result := combat.receive_input(peer_id, message)
 		if result.get("accepted") != true:
 			_send(peer_id, {"type": "input_rejected", "reason": result.reason})
+		return
+	if message.get("type") == "refresh_skill_access":
+		_refresh_skill_access(peer_id)
+		return
 
 func _on_admission_redeemed(peer_id: int, result: Dictionary) -> void:
 	if result.get("accepted") != true:
@@ -103,17 +119,78 @@ func _on_admission_redeemed(peer_id: int, result: Dictionary) -> void:
 	if admitted.get("accepted") != true:
 		_send(peer_id, {"type": "admission_rejected", "reason": admitted.reason})
 		return
-	_send(peer_id, {"type": "admitted", "character_id": result.character_id, "authority_generation": authority_generation, "active_skill_ids": admitted.active_skill_ids, "server_tick": combat.tick})
+	_send(peer_id, {"type": "admitted", "character_id": result.character_id, "authority_generation": authority_generation, "active_skill_ids": admitted.active_skill_ids, "learned_skill_ids": admitted.get("learned_skill_ids", []), "available_skill_ids": admitted.get("available_skill_ids", admitted.active_skill_ids), "skill_book_records": admitted.get("skill_book_records", []), "character_state_version": result.get("character_state_version", ""), "server_tick": combat.tick})
 
 func _on_authority_lost(reason: String) -> void:
+	if not combat.authority_active:
+		return
 	combat.authority_active = false
 	server_event.emit({"type": "authority_lost", "reason": reason})
+	network_peer.close()
+
+func _poll_authority_state() -> void:
+	if instance_id.is_empty():
+		return
+	authority_poll_in_flight = true
+	var result: Dictionary = await authority_gateway.poll_authority_state()
+	authority_poll_in_flight = false
+	if result.get("accepted") != true:
+		_on_authority_lost(result.get("reason", "authority_stale"))
+		return
+	if result.get("lifecycle") != "Available" or result.get("content_package_id") != content_package_id or result.get("content_package_digest") != content_package_digest or int(result.get("authority_generation", -1)) != authority_generation:
+		_on_authority_lost("content_cutover" if result.get("lifecycle") == "Draining" else "authority_stale")
+
+func _record_skill_book_reward(event: Dictionary, reward: Dictionary, operation_id: String) -> void:
+	var before: Dictionary = await authority_gateway.refresh_skill_access(event.character_id)
+	if before.get("accepted") != true:
+		if combat.authority_active and ["nakama_unavailable", "durable_receipt_unavailable"].has(str(before.get("reason", ""))):
+			await get_tree().create_timer(1.0).timeout
+			if combat.authority_active:
+				_record_skill_book_reward(event, reward, operation_id)
+		return
+	var result: Dictionary = await authority_gateway.record_skill_book(event.character_id, reward.skill_id, reward.skill_book_id, operation_id, before.get("character_state_version", ""))
+	if result.get("accepted") != true:
+		var reason := str(result.get("reason", ""))
+		if combat.authority_active and ["nakama_unavailable", "durable_receipt_unavailable", "skill_book_conflict"].has(reason):
+			await get_tree().create_timer(1.0).timeout
+			if combat.authority_active:
+				_record_skill_book_reward(event, reward, operation_id)
+		return
+	var after: Dictionary = await authority_gateway.refresh_skill_access(event.character_id)
+	if after.get("accepted") != true:
+		if combat.authority_active and ["nakama_unavailable", "durable_receipt_unavailable"].has(str(after.get("reason", ""))):
+			await get_tree().create_timer(1.0).timeout
+			if combat.authority_active:
+				_record_skill_book_reward(event, reward, operation_id)
+		return
+	for peer_id in combat.peer_character_ids:
+		if combat.peer_character_ids[peer_id] == event.character_id:
+			_send(peer_id, {"type": "skill_book_awarded", "skill_id": reward.skill_id, "skill_book_id": reward.skill_book_id, "character_state_version": after.get("character_state_version", "")})
+			return
+
+func _refresh_skill_access(peer_id: int) -> void:
+	if not combat.peer_character_ids.has(peer_id):
+		_send(peer_id, {"type": "skill_access_rejected", "reason": "not_admitted"})
+		return
+	var character_id: String = combat.peer_character_ids[peer_id]
+	var result: Dictionary = await authority_gateway.refresh_skill_access(character_id)
+	if result.get("accepted") != true:
+		_send(peer_id, {"type": "skill_access_rejected", "reason": result.get("reason", "skill_access_unavailable")})
+		return
+	var pending_for_character: Array = pending_skill_reward_ids.get(character_id, [])
+	for learned_skill_id in result.get("learned_skill_ids", []):
+		pending_for_character.erase(learned_skill_id)
+	pending_skill_reward_ids[character_id] = pending_for_character
+	combat.update_skill_access(character_id, result.get("available_skill_ids", []), result.get("learned_skill_ids", []))
+	_send(peer_id, {"type": "skill_access_updated", "learned_skill_ids": result.get("learned_skill_ids", []), "available_skill_ids": result.get("available_skill_ids", []), "skill_book_records": result.get("skill_book_records", []), "character_state_version": result.get("character_state_version", "")})
 
 func _broadcast_interest_snapshots() -> void:
 	for peer_id in combat.peer_character_ids:
 		_send(peer_id, {"type": "snapshot", "snapshot": combat.snapshot_for_peer(peer_id)}, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED)
 
 func _send(peer_id: int, message: Dictionary, transfer_mode := MultiplayerPeer.TRANSFER_MODE_RELIABLE) -> void:
+	if network_peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		return
 	network_peer.set_target_peer(peer_id)
 	network_peer.set_transfer_mode(transfer_mode)
 	network_peer.put_packet(JSON.stringify(message).to_utf8_buffer())
