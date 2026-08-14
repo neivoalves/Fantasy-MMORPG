@@ -77,6 +77,10 @@ function mapAuthorityRpc(ctx, logger, nk, payload) {
       return completeContentCutover(ctx, nk, request);
     case "record_skill_book":
       return recordSkillBook(nk, request);
+    case "record_skill_access_attempt":
+      return recordSkillAccessAttempt(nk, request);
+    case "claim_mentor_offer":
+      return claimMentorOffer(nk, request);
     case "record_journey_checkpoint":
       return recordJourneyCheckpoint(nk, request);
     case "record_ground_drop_pickup":
@@ -818,6 +822,82 @@ function recordSkillBook(nk, request) {
   return result;
 }
 
+function recordSkillAccessAttempt(nk, request) {
+  if (!validOperationRequest(request) || typeof request.character_id !== "string" || typeof request.skill_id !== "string" || typeof request.source_hotspot_id !== "string" || typeof request.expected_character_version !== "string") {
+    return rejected("skill_access_attempt_invalid");
+  }
+  var prior = readOperationReceipt(nk, request.operation_id);
+  if (prior !== null) {
+    return prior.command === "record_skill_access_attempt" ? JSON.stringify(prior.result) : rejected("durable_operation_conflict");
+  }
+  var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
+  if (sessions.length !== 1 || sessions[0].value.state !== "Admitted" || sessions[0].value.live_admission === undefined || sessions[0].value.live_admission.instance_id !== request.instance_id || sessions[0].value.live_admission.authority_generation !== request.authority_generation) {
+    return rejected("gameplay_session_unavailable");
+  }
+  var instanceRecord = readMapInstanceRecord(nk, request.instance_id);
+  var records = nk.storageRead([{ collection: "characters", key: request.character_id, userId: sessions[0].value.account_id }]);
+  if (instanceRecord === null || records.length !== 1 || records[0].version !== request.expected_character_version) {
+    return rejected(records.length === 1 ? "character_state_changed" : "character_unavailable");
+  }
+  var entry = catalogEntry(instanceRecord.value.class_catalog, records[0].value.character_class);
+  var source = entry === null ? null : skillBookSource(entry, request.skill_id);
+  if (source === null || source.normal_drop_hotspot_ids.indexOf(request.source_hotspot_id) === -1) {
+    return rejected("skill_access_attempt_invalid");
+  }
+  var character = ensureCharacterSkillState(instanceRecord.value.class_catalog, records[0].value);
+  if (character.learned_skill_ids.indexOf(request.skill_id) !== -1 || character.skill_book_records.some(function (book) { return book.skill_id === request.skill_id; })) {
+    return accepted({ character_id: character.character_id, skill_id: request.skill_id, normal_drop_due: false, mentor_offers: character.mentor_offers });
+  }
+  character.skill_access_progress[request.skill_id] = Number(character.skill_access_progress[request.skill_id] || 0) + 1;
+  var attempts = character.skill_access_progress[request.skill_id];
+  var offerId = mentorOfferId(character.character_id, request.skill_id);
+  if (attempts >= Number(source.mentor_offer_after_normal_attempts) && !character.mentor_offers.some(function (offer) { return offer.offer_id === offerId; })) {
+    character.mentor_offers.push({ offer_id: offerId, skill_id: request.skill_id, source_hotspot_id: request.source_hotspot_id, offered_at: Date.now() });
+  }
+  var result = accepted({ character_id: character.character_id, skill_id: request.skill_id, normal_drop_due: attempts % Number(source.normal_drop_every_attempts) === 0, mentor_offers: character.mentor_offers });
+  try {
+    nk.storageWrite([userWrite("characters", character.character_id, sessions[0].value.account_id, character, records[0].version), serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "record_skill_access_attempt", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")]);
+  } catch (error) {
+    return rejected("durable_receipt_unavailable");
+  }
+  return result;
+}
+
+function claimMentorOffer(nk, request) {
+  if (!validOperationRequest(request) || typeof request.character_id !== "string" || typeof request.offer_id !== "string" || typeof request.expected_character_version !== "string") {
+    return rejected("mentor_offer_invalid");
+  }
+  var prior = readOperationReceipt(nk, request.operation_id);
+  if (prior !== null) {
+    return prior.command === "claim_mentor_offer" ? JSON.stringify(prior.result) : rejected("durable_operation_conflict");
+  }
+  var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
+  if (sessions.length !== 1 || sessions[0].value.state !== "Admitted" || sessions[0].value.live_admission === undefined || sessions[0].value.live_admission.instance_id !== request.instance_id || sessions[0].value.live_admission.authority_generation !== request.authority_generation) {
+    return rejected("gameplay_session_unavailable");
+  }
+  var instanceRecord = readMapInstanceRecord(nk, request.instance_id);
+  var records = nk.storageRead([{ collection: "characters", key: request.character_id, userId: sessions[0].value.account_id }]);
+  if (instanceRecord === null || records.length !== 1 || records[0].version !== request.expected_character_version) {
+    return rejected(records.length === 1 ? "character_state_changed" : "character_unavailable");
+  }
+  var character = ensureCharacterSkillState(instanceRecord.value.class_catalog, records[0].value);
+  var offer = character.mentor_offers.filter(function (candidate) { return candidate.offer_id === request.offer_id; })[0];
+  if (offer === undefined || character.learned_skill_ids.indexOf(offer.skill_id) !== -1 || character.skill_book_records.some(function (book) { return book.skill_id === offer.skill_id; })) {
+    return rejected("mentor_offer_unavailable");
+  }
+  var bookId = "mentor-book:" + character.character_id + ":" + offer.skill_id;
+  character.skill_book_records.push({ book_id: bookId, skill_id: offer.skill_id, awarded_at: Date.now(), acquisition_source: "mentor_offer" });
+  character.skill_book_ids = character.skill_book_records.map(function (book) { return book.book_id; });
+  character.mentor_offers = character.mentor_offers.filter(function (candidate) { return candidate.offer_id !== request.offer_id; });
+  var result = accepted({ character_id: character.character_id, skill_id: offer.skill_id, skill_book_id: bookId, mentor_offers: character.mentor_offers });
+  try {
+    nk.storageWrite([userWrite("characters", character.character_id, sessions[0].value.account_id, character, records[0].version), serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "claim_mentor_offer", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")]);
+  } catch (error) {
+    return rejected("durable_receipt_unavailable");
+  }
+  return result;
+}
+
 function recordJourneyCheckpoint(nk, request) {
   if (!validOperationRequest(request) || typeof request.character_id !== "string" || typeof request.instance_id !== "string" || typeof request.authority_generation !== "number" || typeof request.expected_character_version !== "string" || request.journey_state === null || typeof request.journey_state !== "object") {
     return rejected("journey_checkpoint_invalid");
@@ -1017,6 +1097,7 @@ function refreshSkillAccess(nk, request) {
     learned_skill_ids: character.learned_skill_ids,
     available_skill_ids: characterAvailableSkills(character),
     skill_book_records: character.skill_book_records,
+    mentor_offers: character.mentor_offers,
     character_state_version: records[0].version
   });
 }
@@ -1234,6 +1315,7 @@ function admissionResult(session, ticket, character, characterVersion) {
     learned_skill_ids: character.learned_skill_ids || [],
     available_skill_ids: characterAvailableSkills(character),
     skill_book_records: character.skill_book_records || [],
+    mentor_offers: character.mentor_offers || [],
     equipment_inventory: character.equipment_inventory || [],
     equipped_item_ids: character.equipped_item_ids || {},
     journey_state: character.journey_state || {},
@@ -1368,7 +1450,7 @@ function validClassCatalog(catalog) {
   }
   for (var index = 0; index < catalog.length; index += 1) {
     var entry = catalog[index];
-    if (entry === null || typeof entry !== "object" || typeof entry.class_id !== "string" || typeof entry.display_name !== "string" || !Array.isArray(entry.build_path_ids) || entry.build_path_ids.length < 2 || !Array.isArray(entry.build_paths) || entry.build_paths.length !== entry.build_path_ids.length || typeof entry.base_energy !== "number" || !Array.isArray(entry.active_skill_ids) || entry.active_skill_ids.length !== 5 || typeof entry.shop_active_skill_id !== "string" || !Array.isArray(entry.dropped_active_skill_ids) || entry.dropped_active_skill_ids.length !== 4 || entry.dropped_active_skill_ids.indexOf(entry.shop_active_skill_id) !== -1 || entry.active_skill_ids.indexOf(entry.shop_active_skill_id) === -1 || entry.dropped_active_skill_ids.some(function (skillId) { return entry.active_skill_ids.indexOf(skillId) === -1; }) || entry.skill_energy_requirements === null || typeof entry.skill_energy_requirements !== "object") {
+    if (entry === null || typeof entry !== "object" || typeof entry.class_id !== "string" || typeof entry.display_name !== "string" || !Array.isArray(entry.build_path_ids) || entry.build_path_ids.length < 2 || !Array.isArray(entry.build_paths) || entry.build_paths.length !== entry.build_path_ids.length || typeof entry.base_energy !== "number" || !Array.isArray(entry.active_skill_ids) || entry.active_skill_ids.length !== 5 || typeof entry.shop_active_skill_id !== "string" || !Array.isArray(entry.dropped_active_skill_ids) || entry.dropped_active_skill_ids.length !== 4 || (entry.skill_book_sources !== undefined && !validSkillBookSources(entry)) || entry.dropped_active_skill_ids.indexOf(entry.shop_active_skill_id) !== -1 || entry.active_skill_ids.indexOf(entry.shop_active_skill_id) === -1 || entry.dropped_active_skill_ids.some(function (skillId) { return entry.active_skill_ids.indexOf(skillId) === -1; }) || entry.skill_energy_requirements === null || typeof entry.skill_energy_requirements !== "object") {
       return false;
     }
     for (var buildIndex = 0; buildIndex < entry.build_path_ids.length; buildIndex += 1) {
@@ -1403,6 +1485,37 @@ function skillAccessProgress(entry) {
     }
   }
   return progress;
+}
+
+function validSkillBookSources(entry) {
+  if (!Array.isArray(entry.skill_book_sources) || entry.skill_book_sources.length !== entry.dropped_active_skill_ids.length) {
+    return false;
+  }
+  var sourceIds = {};
+  for (var index = 0; index < entry.skill_book_sources.length; index += 1) {
+    var source = entry.skill_book_sources[index];
+    if (source === null || typeof source !== "object" || typeof source.skill_id !== "string" || entry.dropped_active_skill_ids.indexOf(source.skill_id) === -1 || sourceIds[source.skill_id] === true || !Array.isArray(source.normal_drop_hotspot_ids) || source.normal_drop_hotspot_ids.length === 0 || !Array.isArray(source.boss_guarantee_hotspot_ids) || source.boss_guarantee_hotspot_ids.length === 0 || typeof source.normal_drop_every_attempts !== "number" || typeof source.mentor_offer_after_normal_attempts !== "number" || source.mentor_offer_after_normal_attempts >= source.normal_drop_every_attempts) {
+      return false;
+    }
+    sourceIds[source.skill_id] = true;
+  }
+  return true;
+}
+
+function skillBookSource(entry, skillId) {
+  if (entry === null || !Array.isArray(entry.skill_book_sources)) {
+    return null;
+  }
+  for (var index = 0; index < entry.skill_book_sources.length; index += 1) {
+    if (entry.skill_book_sources[index].skill_id === skillId) {
+      return entry.skill_book_sources[index];
+    }
+  }
+  return null;
+}
+
+function mentorOfferId(characterId, skillId) {
+  return "mentor-offer:" + characterId + ":" + skillId;
 }
 
 function characterQualifyingEnergy(catalog, character) {
@@ -1441,6 +1554,9 @@ function ensureCharacterSkillState(catalog, character) {
   }
   if (!Array.isArray(character.skill_book_records)) {
     character.skill_book_records = character.skill_book_ids.map(function (bookId) { return { book_id: bookId, skill_id: "", awarded_at: 0 }; });
+  }
+  if (!Array.isArray(character.mentor_offers)) {
+    character.mentor_offers = [];
   }
   var qualifyingEnergy = characterQualifyingEnergy(catalog, character);
   character.available_skill_ids = character.learned_skill_ids.filter(function (skillId) {

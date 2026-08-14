@@ -18,6 +18,7 @@ var map_admitted := false
 var admitted_character_id := ""
 var selected_active_skill_index := -1
 var pending_skill_books: Array = []
+var mentor_offers: Array = []
 var learning_skill_book_id := ""
 
 func _ready() -> void:
@@ -70,6 +71,7 @@ func _connect_to_map_instance(response: Dictionary) -> void:
 	online_map_client.admitted.connect(_on_map_admitted)
 	online_map_client.skill_book_awarded.connect(_on_skill_book_awarded)
 	online_map_client.skill_access_updated.connect(_on_skill_access_updated)
+	online_map_client.mentor_offers_updated.connect(_on_mentor_offers_updated)
 	online_map_client.journey_updated.connect(_on_journey_updated)
 	online_map_client.journey_rejected.connect(func(reason): hud.show_status("Journey action rejected: %s." % reason))
 	online_map_client.admission_rejected.connect(func(reason): hud.show_status("Map Admission rejected: %s." % reason))
@@ -81,7 +83,8 @@ func _connect_to_map_instance(response: Dictionary) -> void:
 func _on_map_admitted(_character_id: String) -> void:
 	map_admitted = true
 	pending_skill_books = online_map_client.skill_book_records.duplicate(true)
-	hud.show_status("Character admitted to %s. F1/F2: early Hotspots. T: Tenebris route. 6–8: shop Potions. Left click: Basic Attack; keys 1–5 select Active Skills." % active_map.display_name)
+	mentor_offers = online_map_client.mentor_offers.duplicate(true)
+	hud.show_status("Character admitted to %s. F1/F2: normal Hotspots; F3: Boss guarantee; M: Mentor Offers. T: Tenebris route. 6–8: shop Potions. Left click: Basic Attack; keys 1–5 select Active Skills." % active_map.display_name)
 	_show_journey_status(online_map_client.journey_state)
 
 func _on_skill_book_awarded(skill_id: String, skill_book_id: String) -> void:
@@ -91,6 +94,11 @@ func _on_skill_book_awarded(skill_id: String, skill_book_id: String) -> void:
 func _on_skill_access_updated(learned: Array, available: Array, books: Array) -> void:
 	pending_skill_books = books.duplicate(true)
 	hud.show_status("Skill learned. Available Active Skills: %s" % ", ".join(available))
+
+func _on_mentor_offers_updated(offers: Array) -> void:
+	mentor_offers = offers.duplicate(true)
+	if not mentor_offers.is_empty():
+		hud.show_status("Mentor Offer available for %s. Press M to claim its Skill Book." % mentor_offers[0].get("skill_id", "a Skill"))
 
 func _on_journey_updated(journey_state: Dictionary, pack: Dictionary) -> void:
 	_show_journey_status(journey_state)
@@ -134,11 +142,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		map_admission_client.request_characters("learn_skill", {"character_id": admitted_character_id, "skill_id": book.get("skill_id", ""), "skill_book_id": book.get("book_id", ""), "operation_id": "learn:%s" % book.get("book_id", ""), "instance_id": online_map_client.instance_id, "authority_generation": online_map_client.authority_generation, "expected_character_version": online_map_client.character_state_version})
 		hud.show_status("Learning %s..." % book.get("skill_id", ""))
 		return
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_M:
+		if mentor_offers.is_empty():
+			hud.show_status("No Mentor Offer is available yet; ordinary drops remain active.")
+			return
+		online_map_client.claim_mentor_offer(str(mentor_offers[0].get("offer_id", "")))
+		hud.show_status("Claiming Mentor Offer for %s..." % mentor_offers[0].get("skill_id", "a Skill"))
+		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F1:
 		online_map_client.enter_hotspot("hotspot.windgrass_meadow")
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F2:
 		online_map_client.enter_hotspot("hotspot.ruined_watchtower")
+		return
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F3:
+		online_map_client.enter_hotspot("hotspot.ember_crown")
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_T:
 		online_map_client.travel_route("route.tenebris_breach")

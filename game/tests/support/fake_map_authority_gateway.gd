@@ -20,6 +20,12 @@ func poll_authority_state() -> Dictionary:
 func refresh_skill_access(_character_id: String) -> Dictionary:
 	return {"accepted": false, "reason": "skill_access_unavailable"}
 
+func record_skill_access_attempt(_character_id: String, _skill_id: String, _source_hotspot_id: String, _operation_id: String, _expected_character_version: String) -> Dictionary:
+	return {"accepted": true, "normal_drop_due": false, "mentor_offers": []}
+
+func claim_mentor_offer(_character_id: String, _offer_id: String, _operation_id: String, _expected_character_version: String) -> Dictionary:
+	return {"accepted": false, "reason": "mentor_offer_unavailable"}
+
 func refresh_character_state(_character_id: String) -> Dictionary:
 	return {"accepted": true, "character_state_version": "refreshed-version"}
 

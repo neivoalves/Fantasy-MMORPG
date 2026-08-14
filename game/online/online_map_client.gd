@@ -10,6 +10,7 @@ signal admission_rejected(reason: String)
 signal input_rejected(reason: String)
 signal skill_book_awarded(skill_id: String, skill_book_id: String)
 signal skill_access_updated(learned_skill_ids: Array, available_skill_ids: Array, skill_book_records: Array)
+signal mentor_offers_updated(mentor_offers: Array)
 signal journey_updated(journey_state: Dictionary, pack: Dictionary)
 signal journey_rejected(reason: String)
 signal pickup_collected(drop: Dictionary)
@@ -32,6 +33,7 @@ var pending_action_ground := Vector2.ZERO
 var active_skill_ids: Array = []
 var learned_skill_ids: Array = []
 var skill_book_records: Array = []
+var mentor_offers: Array = []
 var character_state_version := ""
 var journey_state: Dictionary = {}
 var equipment: Dictionary = {}
@@ -74,6 +76,10 @@ func request_active_skill(action_id: String, monster_id := "", ground := Vector2
 func request_skill_access_refresh() -> void:
 	if not character_id.is_empty():
 		_send({"type": "refresh_skill_access"})
+
+func claim_mentor_offer(offer_id: String) -> void:
+	if not offer_id.is_empty():
+		_send({"type": "claim_mentor_offer", "offer_id": offer_id, "operation_id": _next_operation_id("mentor-offer")})
 
 func enter_hotspot(hotspot_id: String) -> void:
 	_send_journey_action("enter_hotspot", {"hotspot_id": hotspot_id})
@@ -155,6 +161,7 @@ func _handle_server_message(message: Dictionary) -> void:
 			active_skill_ids = message.get("active_skill_ids", [])
 			learned_skill_ids = message.get("learned_skill_ids", [])
 			skill_book_records = message.get("skill_book_records", [])
+			mentor_offers = message.get("mentor_offers", [])
 			character_state_version = message.get("character_state_version", "")
 			active_skill_ids = message.get("available_skill_ids", active_skill_ids)
 			character_state_version = message.get("character_state_version", character_state_version)
@@ -173,8 +180,16 @@ func _handle_server_message(message: Dictionary) -> void:
 			learned_skill_ids = message.get("learned_skill_ids", learned_skill_ids)
 			active_skill_ids = message.get("available_skill_ids", active_skill_ids)
 			skill_book_records = message.get("skill_book_records", skill_book_records)
+			mentor_offers = message.get("mentor_offers", mentor_offers)
 			character_state_version = message.get("character_state_version", character_state_version)
 			skill_access_updated.emit(learned_skill_ids, active_skill_ids, skill_book_records)
+			mentor_offers_updated.emit(mentor_offers)
+		"mentor_offer_claimed":
+			skill_book_records = message.get("skill_book_records", skill_book_records)
+			mentor_offers = message.get("mentor_offers", mentor_offers)
+			character_state_version = message.get("character_state_version", character_state_version)
+			skill_book_awarded.emit(message.get("skill_id", ""), message.get("skill_book_id", ""))
+			mentor_offers_updated.emit(mentor_offers)
 		"skill_access_rejected":
 			input_rejected.emit(message.get("reason", "skill_access_unavailable"))
 		"journey_updated":
@@ -191,7 +206,7 @@ func _handle_server_message(message: Dictionary) -> void:
 			equipment = message.get("equipment", equipment)
 			character_state_version = message.get("character_state_version", character_state_version)
 			equipment_updated.emit(equipment)
-		"pickup_rejected", "equipment_rejected":
+		"pickup_rejected", "equipment_rejected", "mentor_offer_rejected":
 			input_rejected.emit(message.get("reason", "pickup_unavailable"))
 		"snapshot":
 			_receive_snapshot(message.snapshot)

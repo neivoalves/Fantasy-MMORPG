@@ -17,6 +17,7 @@ func _init() -> void:
 	_test_radiant_sanctuary_pulses_after_its_hard_cast()
 	_test_sword_and_shield_loadout_reduces_incoming_damage()
 	_test_qualifying_energy_combines_class_base_and_allocation()
+	_test_skill_book_sources_keep_ordinary_and_boss_access_separate()
 	_test_iron_tempest_follows_the_caster_at_reduced_speed()
 	_test_iron_rush_stops_before_blocked_terrain()
 	_test_build_paths_affect_weapon_damage_and_attack_speed()
@@ -58,6 +59,15 @@ func _test_mana_cost_cooldown_and_energy_gate_are_server_authoritative() -> void
 	combat.admit({"character_id": "mage.low_energy", "character_class": "Mage", "build_path": "build.mage.destruction", "authority_generation": 7}, 2)
 	combat.characters["mage.low_energy"].energy = 1
 	_expect(combat.receive_input(2, {"sequence": 1, "action_id": "skill.arcane_lance", "target_id": "monster.1", "authority_generation": 7}).reason == "energy_required", "Active Skills require Qualifying Energy")
+
+func _test_skill_book_sources_keep_ordinary_and_boss_access_separate() -> void:
+	var combat := _combat()
+	combat.admit({"character_id": "mage.skill-access", "character_class": "Mage", "build_path": "build.mage.destruction", "authority_generation": 7, "available_skill_ids": ["skill.arcane_lance"], "learned_skill_ids": ["skill.arcane_lance"]}, 1)
+	var ordinary: Dictionary = combat.skill_book_reward("mage.skill-access", "monster.1", 1)
+	_expect(ordinary.get("acquisition_source") == "normal_drop", "ordinary first-journey monster defeats can offer a missing Skill Book")
+	_expect(ordinary.get("normal_drop_every_attempts") == 3 and ordinary.get("mentor_offer_after_normal_attempts") == 2, "ordinary bad luck produces an earlier Mentor Offer without removing the ordinary source")
+	var boss: Dictionary = combat.skill_book_reward("mage.skill-access", "boss:ember-crown", 2, "hotspot.ember_crown")
+	_expect(boss.get("acquisition_source") == "boss_guarantee" and boss.get("skill_id") == ordinary.get("skill_id"), "the Boss guarantee is an additive source for the same missing Skill Book")
 
 func _test_every_approved_active_skill_is_accepted_by_its_class() -> void:
 	for class_id in ["class.warrior", "class.mage", "class.cleric"]:

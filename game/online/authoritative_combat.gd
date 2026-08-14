@@ -148,6 +148,12 @@ func update_skill_access(character_id: String, available_skill_ids: Array, learn
 		character.learned_skill_ids = learned_skill_ids.duplicate()
 	return {"accepted": true, "available_skill_ids": character.available_skill_ids}
 
+func update_skill_book_records(character_id: String, records: Array) -> Dictionary:
+	if not characters.has(character_id):
+		return _rejected("character_unavailable")
+	characters[character_id].skill_book_records = records.duplicate(true)
+	return {"accepted": true, "skill_book_records": characters[character_id].skill_book_records}
+
 func update_equipment_state(character_id: String, inventory: Array, equipped_item_ids: Dictionary) -> Dictionary:
 	if not characters.has(character_id):
 		return _rejected("character_unavailable")
@@ -260,15 +266,29 @@ func character_state(character_id: String) -> Dictionary:
 func monster_state(monster_id: String) -> Dictionary:
 	return monsters.get(monster_id, {})
 
-func skill_book_reward(character_id: String, monster_id: String, defeat_tick := -1) -> Dictionary:
+func skill_book_reward(character_id: String, monster_id: String, defeat_tick := -1, source_hotspot_id := "") -> Dictionary:
 	if not characters.has(character_id):
 		return {}
 	var character: Dictionary = characters[character_id]
 	var kit: Dictionary = class_definitions.get(character.class_id, {})
-	for skill_id in kit.get("dropped_active_skill_ids", []):
-		if not character.get("learned_skill_ids", []).has(skill_id):
-			return {"skill_id": skill_id, "skill_book_id": "skill-book:%s:%s:%s:%s" % [character_id, monster_id, skill_id, defeat_tick]}
+	var hotspot_id := source_hotspot_id
+	if hotspot_id.is_empty():
+		hotspot_id = str(monsters.get(monster_id, {}).get("hotspot_id", ""))
+	for source in kit.get("skill_book_sources", []):
+		var skill_id := str(source.get("skill_id", ""))
+		if character.get("learned_skill_ids", []).has(skill_id) or _has_skill_book(character, skill_id):
+			continue
+		if source.get("boss_guarantee_hotspot_ids", []).has(hotspot_id):
+			return {"skill_id": skill_id, "skill_book_id": "skill-book:%s:%s:%s:%s" % [character_id, monster_id, skill_id, defeat_tick], "acquisition_source": "boss_guarantee", "source_hotspot_id": hotspot_id}
+		if hotspot_id.is_empty() or source.get("normal_drop_hotspot_ids", []).has(hotspot_id):
+			return {"skill_id": skill_id, "skill_book_id": "skill-book:%s:%s:%s:%s" % [character_id, monster_id, skill_id, defeat_tick], "acquisition_source": "normal_drop", "source_hotspot_id": hotspot_id, "normal_drop_every_attempts": int(source.get("normal_drop_every_attempts", 1)), "mentor_offer_after_normal_attempts": int(source.get("mentor_offer_after_normal_attempts", 1))}
 	return {}
+
+func _has_skill_book(character: Dictionary, skill_id: String) -> bool:
+	for record in character.get("skill_book_records", []):
+		if str(record.get("skill_id", "")) == skill_id:
+			return true
+	return false
 
 func living_monster_count() -> int:
 	var count := 0

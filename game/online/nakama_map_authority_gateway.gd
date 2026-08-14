@@ -75,6 +75,29 @@ func record_skill_book(character_id: String, skill_id: String, book_id: String, 
 		"authority_generation": authority_generation
 	})
 
+func record_skill_access_attempt(character_id: String, skill_id: String, source_hotspot_id: String, operation_id: String, expected_character_version: String) -> Dictionary:
+	return await _authority_rpc({
+		"action": "record_skill_access_attempt",
+		"character_id": character_id,
+		"skill_id": skill_id,
+		"source_hotspot_id": source_hotspot_id,
+		"operation_id": operation_id,
+		"expected_character_version": expected_character_version,
+		"instance_id": instance_id,
+		"authority_generation": authority_generation
+	})
+
+func claim_mentor_offer(character_id: String, offer_id: String, operation_id: String, expected_character_version: String) -> Dictionary:
+	return await _authority_rpc({
+		"action": "claim_mentor_offer",
+		"character_id": character_id,
+		"offer_id": offer_id,
+		"operation_id": operation_id,
+		"expected_character_version": expected_character_version,
+		"instance_id": instance_id,
+		"authority_generation": authority_generation
+	})
+
 func record_journey_checkpoint(character_id: String, journey_state: Dictionary, operation_id: String, expected_character_version: String) -> Dictionary:
 	return await _authority_rpc({
 		"action": "record_journey_checkpoint",

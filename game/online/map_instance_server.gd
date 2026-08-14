@@ -93,10 +93,13 @@ func _process(delta: float) -> void:
 				var reward := combat.skill_book_reward(event.character_id, event.monster_id, event.tick)
 				var pending_for_character: Array = pending_skill_reward_ids.get(event.character_id, [])
 				if not reward.is_empty() and not pending_for_character.has(reward.skill_id):
-					pending_for_character.append(reward.skill_id)
-					pending_skill_reward_ids[event.character_id] = pending_for_character
 					var operation_id := "skill-book-drop:%s:%s:%s:%s" % [instance_id, event.character_id, event.monster_id, event.tick]
-					_record_skill_book_reward(event, reward, operation_id)
+					if reward.get("acquisition_source") == "normal_drop":
+						_record_normal_skill_access_attempt(event, reward, operation_id)
+					else:
+						pending_for_character.append(reward.skill_id)
+						pending_skill_reward_ids[event.character_id] = pending_for_character
+						_record_skill_book_reward(event, reward, operation_id)
 		processed_combat_event_count = combat.events.size()
 		if combat.tick % SNAPSHOT_INTERVAL_TICKS == 0:
 			_broadcast_interest_snapshots()
@@ -119,6 +122,9 @@ func _handle_client_message(peer_id: int, message: Dictionary) -> void:
 		return
 	if message.get("type") == "refresh_skill_access":
 		_refresh_skill_access(peer_id)
+		return
+	if message.get("type") == "claim_mentor_offer":
+		_claim_mentor_offer(peer_id, str(message.get("offer_id", "")), str(message.get("operation_id", "")))
 		return
 	if message.get("type") == "pickup_ground_drop":
 		_pickup_ground_drop(peer_id, str(message.get("operation_id", "")))
@@ -178,7 +184,7 @@ func _on_admission_redeemed(peer_id: int, result: Dictionary) -> void:
 		_send(peer_id, {"type": "admission_rejected", "reason": admitted.reason})
 		return
 	journey_state_versions[result.character_id] = result.get("character_state_version", "")
-	_send(peer_id, {"type": "admitted", "character_id": result.character_id, "authority_generation": authority_generation, "active_skill_ids": admitted.active_skill_ids, "learned_skill_ids": admitted.get("learned_skill_ids", []), "available_skill_ids": admitted.get("available_skill_ids", admitted.active_skill_ids), "skill_book_records": admitted.get("skill_book_records", []), "equipment": admitted.get("equipment", {}), "journey_state": admitted.get("journey_state", {}), "character_state_version": result.get("character_state_version", ""), "server_tick": combat.tick})
+	_send(peer_id, {"type": "admitted", "character_id": result.character_id, "authority_generation": authority_generation, "active_skill_ids": admitted.active_skill_ids, "learned_skill_ids": admitted.get("learned_skill_ids", []), "available_skill_ids": admitted.get("available_skill_ids", admitted.active_skill_ids), "skill_book_records": admitted.get("skill_book_records", []), "mentor_offers": result.get("mentor_offers", []), "equipment": admitted.get("equipment", {}), "journey_state": admitted.get("journey_state", {}), "character_state_version": result.get("character_state_version", ""), "server_tick": combat.tick})
 
 func _on_authority_lost(reason: String) -> void:
 	if not combat.authority_active:
@@ -222,10 +228,55 @@ func _record_skill_book_reward(event: Dictionary, reward: Dictionary, operation_
 			if combat.authority_active:
 				_record_skill_book_reward(event, reward, operation_id)
 		return
+	combat.update_skill_book_records(event.character_id, after.get("skill_book_records", []))
 	for peer_id in combat.peer_character_ids:
 		if combat.peer_character_ids[peer_id] == event.character_id:
 			_send(peer_id, {"type": "skill_book_awarded", "skill_id": reward.skill_id, "skill_book_id": reward.skill_book_id, "character_state_version": after.get("character_state_version", "")})
 			return
+
+func _record_normal_skill_access_attempt(event: Dictionary, reward: Dictionary, operation_id: String) -> void:
+	var before: Dictionary = await authority_gateway.refresh_skill_access(event.character_id)
+	if before.get("accepted") != true:
+		return
+	var result: Dictionary = await authority_gateway.record_skill_access_attempt(event.character_id, reward.skill_id, reward.source_hotspot_id, "%s:attempt" % operation_id, before.get("character_state_version", ""))
+	if result.get("accepted") != true:
+		return
+	var after: Dictionary = await authority_gateway.refresh_skill_access(event.character_id)
+	if after.get("accepted") != true:
+		return
+	journey_state_versions[event.character_id] = after.get("character_state_version", journey_state_versions.get(event.character_id, ""))
+	combat.update_skill_access(event.character_id, after.get("available_skill_ids", []), after.get("learned_skill_ids", []))
+	combat.update_skill_book_records(event.character_id, after.get("skill_book_records", []))
+	for peer_id in combat.peer_character_ids:
+		if combat.peer_character_ids[peer_id] == event.character_id:
+			_send(peer_id, {"type": "skill_access_updated", "learned_skill_ids": after.get("learned_skill_ids", []), "available_skill_ids": after.get("available_skill_ids", []), "skill_book_records": after.get("skill_book_records", []), "mentor_offers": after.get("mentor_offers", []), "character_state_version": after.get("character_state_version", "")})
+			break
+	if result.get("normal_drop_due") == true:
+		var pending_for_character: Array = pending_skill_reward_ids.get(event.character_id, [])
+		pending_for_character.append(reward.skill_id)
+		pending_skill_reward_ids[event.character_id] = pending_for_character
+		_record_skill_book_reward(event, reward, operation_id)
+
+func _claim_mentor_offer(peer_id: int, offer_id: String, operation_id: String) -> void:
+	if not combat.peer_character_ids.has(peer_id) or offer_id.is_empty() or operation_id.is_empty():
+		_send(peer_id, {"type": "mentor_offer_rejected", "reason": "mentor_offer_unavailable"})
+		return
+	var character_id: String = combat.peer_character_ids[peer_id]
+	var before: Dictionary = await authority_gateway.refresh_skill_access(character_id)
+	if before.get("accepted") != true:
+		_send(peer_id, {"type": "mentor_offer_rejected", "reason": before.get("reason", "mentor_offer_unavailable")})
+		return
+	var result: Dictionary = await authority_gateway.claim_mentor_offer(character_id, offer_id, operation_id, before.get("character_state_version", ""))
+	if result.get("accepted") != true:
+		_send(peer_id, {"type": "mentor_offer_rejected", "reason": result.get("reason", "mentor_offer_unavailable")})
+		return
+	var after: Dictionary = await authority_gateway.refresh_skill_access(character_id)
+	if after.get("accepted") != true:
+		return
+	combat.update_skill_access(character_id, after.get("available_skill_ids", []), after.get("learned_skill_ids", []))
+	combat.update_skill_book_records(character_id, after.get("skill_book_records", []))
+	journey_state_versions[character_id] = after.get("character_state_version", journey_state_versions.get(character_id, ""))
+	_send(peer_id, {"type": "mentor_offer_claimed", "skill_id": result.get("skill_id", ""), "skill_book_id": result.get("skill_book_id", ""), "mentor_offers": after.get("mentor_offers", []), "skill_book_records": after.get("skill_book_records", []), "character_state_version": after.get("character_state_version", "")})
 
 func _queue_journey_checkpoint(character_id: String, journey_state: Dictionary) -> void:
 	if authority_gateway == null or not authority_gateway.has_method("record_journey_checkpoint") or journey_state.is_empty():
@@ -268,7 +319,8 @@ func _refresh_skill_access(peer_id: int) -> void:
 		pending_for_character.erase(learned_skill_id)
 	pending_skill_reward_ids[character_id] = pending_for_character
 	combat.update_skill_access(character_id, result.get("available_skill_ids", []), result.get("learned_skill_ids", []))
-	_send(peer_id, {"type": "skill_access_updated", "learned_skill_ids": result.get("learned_skill_ids", []), "available_skill_ids": result.get("available_skill_ids", []), "skill_book_records": result.get("skill_book_records", []), "character_state_version": result.get("character_state_version", "")})
+	combat.update_skill_book_records(character_id, result.get("skill_book_records", []))
+	_send(peer_id, {"type": "skill_access_updated", "learned_skill_ids": result.get("learned_skill_ids", []), "available_skill_ids": result.get("available_skill_ids", []), "skill_book_records": result.get("skill_book_records", []), "mentor_offers": result.get("mentor_offers", []), "character_state_version": result.get("character_state_version", "")})
 
 func _pickup_ground_drop(peer_id: int, operation_id: String) -> void:
 	if not combat.peer_character_ids.has(peer_id):
@@ -449,6 +501,7 @@ func _class_catalog(package: Dictionary) -> Array:
 			"active_skill_ids": class_definition.active_skill_ids,
 			"shop_active_skill_id": class_definition.shop_active_skill_id,
 			"dropped_active_skill_ids": class_definition.dropped_active_skill_ids,
+			"skill_book_sources": class_definition.skill_book_sources,
 			"skill_energy_requirements": skill_energy_requirements
 		})
 	return catalog

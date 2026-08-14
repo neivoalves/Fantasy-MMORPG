@@ -101,8 +101,9 @@ static func _validate(document: Dictionary, runtime_simulation: String) -> Strin
 				return "Content Definition identity is duplicated: %s." % definition.id
 			identities[definition.id] = true
 			group_identities[definition.id] = true
+	var journey_hotspot_kinds := _journey_hotspot_kinds(document.get("journey", {}))
 	for class_definition in document.classes:
-		if not _has_fields(class_definition, ["basic_attack_id", "active_skill_ids", "shop_active_skill_id", "dropped_active_skill_ids", "passive_trait_id", "base_energy", "base_agility", "build_paths"]):
+		if not _has_fields(class_definition, ["basic_attack_id", "active_skill_ids", "shop_active_skill_id", "dropped_active_skill_ids", "skill_book_sources", "passive_trait_id", "base_energy", "base_agility", "build_paths"]):
 			return "Every class requires Basic Attack, five Active Skills, Skill access, a Passive Trait, Energy, and Agility."
 		if not identities_by_group["skills"].has(class_definition.basic_attack_id):
 			return "Class references a missing Basic Attack: %s." % class_definition.basic_attack_id
@@ -123,6 +124,13 @@ static func _validate(document: Dictionary, runtime_simulation: String) -> Strin
 				dropped_references_valid = false
 		if not class_definition.active_skill_ids.has(class_definition.shop_active_skill_id) or not dropped_references_valid or class_definition.dropped_active_skill_ids.size() != 4 or class_definition.dropped_active_skill_ids.has(class_definition.shop_active_skill_id):
 			return "Every class must identify one shop Active Skill and four dropped Active Skills."
+		if not (class_definition.skill_book_sources is Array) or class_definition.skill_book_sources.size() != class_definition.dropped_active_skill_ids.size():
+			return "Every dropped Active Skill requires ordinary, Boss, and Mentor access."
+		var sourced_skill_ids := {}
+		for source in class_definition.skill_book_sources:
+			if not (source is Dictionary) or not _has_fields(source, ["skill_id", "normal_drop_hotspot_ids", "boss_guarantee_hotspot_ids", "normal_drop_every_attempts", "mentor_offer_after_normal_attempts"]) or not class_definition.dropped_active_skill_ids.has(source.get("skill_id", "")) or sourced_skill_ids.has(source.get("skill_id", "")) or not (source.normal_drop_hotspot_ids is Array) or source.normal_drop_hotspot_ids.is_empty() or source.normal_drop_hotspot_ids.any(func(hotspot_id): return journey_hotspot_kinds.get(hotspot_id) == "Boss Encounter") or not (source.boss_guarantee_hotspot_ids is Array) or source.boss_guarantee_hotspot_ids.is_empty() or source.boss_guarantee_hotspot_ids.any(func(hotspot_id): return journey_hotspot_kinds.get(hotspot_id) != "Boss Encounter") or not _is_positive_number(source.normal_drop_every_attempts) or not _is_positive_number(source.mentor_offer_after_normal_attempts) or int(source.mentor_offer_after_normal_attempts) >= int(source.normal_drop_every_attempts):
+				return "Every dropped Active Skill requires ordinary coverage, an additive Boss guarantee, and an earlier Mentor Offer."
+			sourced_skill_ids[source.skill_id] = true
 		if not identities_by_group["traits"].has(class_definition.passive_trait_id):
 			return "Class references a missing Passive Trait: %s." % class_definition.passive_trait_id
 		if not _is_positive_number(class_definition.base_energy) or not _is_positive_number(class_definition.base_agility):
@@ -201,7 +209,7 @@ static func _validate_journey(journey: Variant, monster_ids: Dictionary) -> Stri
 			for hotspot in band.hotspots:
 				if not (hotspot is Dictionary) or not hotspot.has_all(["id", "display_name", "kind", "minimum_level", "pack_size", "monster_id", "experience", "gold", "spawn_regions"]):
 					return "Every Hotspot requires its route and dense-pack fields."
-				if not _is_definition_id(hotspot.id) or hotspot.kind not in ["Open Hotspot", "Confined Hotspot"] or not _is_positive_number(hotspot.minimum_level) or not _is_positive_number(hotspot.pack_size) or not monster_ids.has(hotspot.monster_id) or not _is_positive_number(hotspot.experience) or not _is_positive_number(hotspot.gold) or not (hotspot.spawn_regions is Array) or hotspot.spawn_regions.size() < 2:
+				if not _is_definition_id(hotspot.id) or hotspot.kind not in ["Open Hotspot", "Confined Hotspot", "Boss Encounter"] or not _is_positive_number(hotspot.minimum_level) or not _is_positive_number(hotspot.pack_size) or not monster_ids.has(hotspot.monster_id) or not _is_positive_number(hotspot.experience) or not _is_positive_number(hotspot.gold) or not (hotspot.spawn_regions is Array) or hotspot.spawn_regions.size() < 2:
 					return "Hotspot definition is invalid: %s." % hotspot.get("id", "unknown")
 				var region_ids := {}
 				for region in hotspot.spawn_regions:
@@ -230,6 +238,14 @@ static func _validate_journey(journey: Variant, monster_ids: Dictionary) -> Stri
 	if potion_tiers.size() != 3 or not potion_tiers.has(1) or not potion_tiers.has(2) or not potion_tiers.has(3):
 		return "Journey requires exactly three potion tiers."
 	return ""
+
+static func _journey_hotspot_kinds(journey: Dictionary) -> Dictionary:
+	var kinds := {}
+	for map_definition in journey.get("maps", []):
+		for band in map_definition.get("world_bands", []):
+			for hotspot in band.get("hotspots", []):
+				kinds[hotspot.get("id", "")] = hotspot.get("kind", "")
+	return kinds
 
 static func _has_fields(definition: Dictionary, fields: Array) -> bool:
 	for field in fields:

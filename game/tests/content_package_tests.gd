@@ -16,6 +16,7 @@ func _init() -> void:
 	_test_rejects_a_schema_manifest_mismatch()
 	_test_rejects_an_incomplete_skill_definition()
 	_test_rejects_an_invalid_class_skill_contract()
+	_test_rejects_skill_access_without_ordinary_or_boss_coverage()
 	_test_rejects_an_incompatible_runtime()
 	quit(1 if failures > 0 else 0)
 
@@ -26,6 +27,7 @@ func _test_accepts_a_complete_compatible_package() -> void:
 	_expect(result.display.definitions.classes[0].id == "class.warrior", "display projection preserves stable IDs")
 	_expect(result.authoritative.package.definitions.classes[0].shop_active_skill_id == "skill.iron_rush", "the package identifies the shop-learned Active Skill")
 	_expect(result.authoritative.package.definitions.classes[0].dropped_active_skill_ids.size() == 4, "the package identifies four dropped Active Skills")
+	_expect(result.authoritative.package.definitions.classes[0].skill_book_sources.size() == 4, "the package identifies ordinary, Boss, and Mentor access for each dropped Active Skill")
 
 func _test_digest_is_deterministic() -> void:
 	var first = ContentPackage.admit_document(_valid_document(), "phase_0.combat.v1")
@@ -79,6 +81,16 @@ func _test_rejects_an_invalid_class_skill_contract() -> void:
 	package.classes[0].basic_attack_id = "skill.arcane_lance"
 	var result = ContentPackage.admit_document(package, "phase_0.combat.v1")
 	_expect(not result.accepted, "a class cannot bind an Active Skill as its Basic Attack")
+
+func _test_rejects_skill_access_without_ordinary_or_boss_coverage() -> void:
+	var package = _valid_document()
+	package.classes[0].skill_book_sources[0].normal_drop_hotspot_ids = []
+	var result = ContentPackage.admit_document(package, "phase_0.combat.v1")
+	_expect(not result.accepted, "each dropped Active Skill retains an ordinary first-journey source alongside its Boss guarantee")
+	package = _valid_document()
+	package.classes[0].skill_book_sources[0].boss_guarantee_hotspot_ids = ["hotspot.windgrass_meadow"]
+	result = ContentPackage.admit_document(package, "phase_0.combat.v1")
+	_expect(not result.accepted, "a Boss guarantee cannot replace an ordinary first-journey source")
 
 func _test_rejects_an_incompatible_runtime() -> void:
 	var result = ContentPackage.admit_document(_valid_document(), "phase_0.combat.v2")
