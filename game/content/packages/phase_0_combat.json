@@ -33,5 +33,58 @@
     { "id": "trait.grace", "display_name": "Grace", "kind": "Passive Trait", "effect": "overheal_barrier", "duration_seconds": 4, "barrier_cap_ratio": 0.35 }
   ],
   "monsters": [{ "id": "monster.emberling", "display_name": "Emberling", "maximum_health": 140 }],
-  "maps": [{ "id": "map.phase_0_arena", "display_name": "Phase 0 Arena", "monster_ids": ["monster.emberling"], "barrier_cap_ratio": 0.35, "blocked_terrain_segments": [] }]
+  "maps": [{ "id": "map.phase_0_arena", "display_name": "Phase 0 Arena", "monster_ids": ["monster.emberling"], "barrier_cap_ratio": 0.35, "blocked_terrain_segments": [] }],
+  "journey": {
+    "experience_curve": { "base": 80, "per_level": 40, "maximum_level": 400 },
+    "starting_gold": 120,
+    "starting_health": 100,
+    "starting_mana": 100,
+    "maps": [
+      {
+        "id": "map.aurevia",
+        "display_name": "Aurevia",
+        "primary_hub": "aurevia.primary_hub",
+        "world_bands": [
+          {
+            "id": "band.hearthward_fields",
+            "display_name": "Hearthward Fields",
+            "minimum_level": 1,
+            "hotspots": [
+              { "id": "hotspot.windgrass_meadow", "display_name": "Windgrass Meadow", "kind": "Open Hotspot", "minimum_level": 1, "pack_size": 5, "monster_id": "monster.emberling", "experience": 35, "gold": 8, "spawn_regions": [{ "id": "spawn.windgrass.north", "origin": [360, 350], "radius": 76 }, { "id": "spawn.windgrass.south", "origin": [540, 350], "radius": 76 }] },
+              { "id": "hotspot.ruined_watchtower", "display_name": "Ruined Watchtower", "kind": "Open Hotspot", "minimum_level": 1, "pack_size": 6, "monster_id": "monster.emberling", "experience": 48, "gold": 11, "spawn_regions": [{ "id": "spawn.watchtower.west", "origin": [360, 520], "radius": 76 }, { "id": "spawn.watchtower.east", "origin": [540, 520], "radius": 76 }] }
+            ]
+          },
+          {
+            "id": "band.thornscar_reach",
+            "display_name": "Thornscar Reach",
+            "minimum_level": 4,
+            "hotspots": [
+              { "id": "hotspot.briar_road", "display_name": "Briar Road", "kind": "Confined Hotspot", "minimum_level": 4, "pack_size": 7, "monster_id": "monster.emberling", "experience": 70, "gold": 16, "spawn_regions": [{ "id": "spawn.briar.north", "origin": [360, 650], "radius": 60 }, { "id": "spawn.briar.south", "origin": [540, 650], "radius": 60 }] },
+              { "id": "hotspot.frontier_ruins", "display_name": "Frontier Ruins", "kind": "Open Hotspot", "minimum_level": 5, "pack_size": 8, "monster_id": "monster.emberling", "experience": 82, "gold": 19, "spawn_regions": [{ "id": "spawn.ruins.west", "origin": [720, 350], "radius": 76 }, { "id": "spawn.ruins.east", "origin": [900, 350], "radius": 76 }] }
+            ]
+          }
+        ],
+        "routes": [
+          { "id": "route.tenebris_breach", "display_name": "Tenebris Breach", "destination_map_id": "map.tenebris", "destination_hub": "tenebris.primary_hub", "required_level": 5 }
+        ]
+      },
+      {
+        "id": "map.tenebris",
+        "display_name": "Tenebris",
+        "primary_hub": "tenebris.primary_hub",
+        "world_bands": [
+          { "id": "band.collapsed_defenses", "display_name": "Collapsed Defenses", "minimum_level": 5, "hotspots": [
+            { "id": "hotspot.gilded_gate", "display_name": "Gilded Gate", "kind": "Confined Hotspot", "minimum_level": 5, "pack_size": 8, "monster_id": "monster.emberling", "experience": 90, "gold": 22, "spawn_regions": [{ "id": "spawn.gate.north", "origin": [720, 520], "radius": 60 }, { "id": "spawn.gate.south", "origin": [900, 520], "radius": 60 }] },
+            { "id": "hotspot.drowned_court", "display_name": "Drowned Court", "kind": "Open Hotspot", "minimum_level": 6, "pack_size": 9, "monster_id": "monster.emberling", "experience": 105, "gold": 25, "spawn_regions": [{ "id": "spawn.court.west", "origin": [720, 650], "radius": 76 }, { "id": "spawn.court.east", "origin": [900, 650], "radius": 76 }] }
+          ] }
+        ],
+        "routes": []
+      }
+    ],
+    "potions": [
+      { "id": "potion.small", "display_name": "Small Potion", "tier": 1, "gold_cost": 10, "health_restore": 30, "mana_restore": 20, "cooldown_seconds": 4 },
+      { "id": "potion.medium", "display_name": "Medium Potion", "tier": 2, "gold_cost": 24, "health_restore": 65, "mana_restore": 45, "cooldown_seconds": 5 },
+      { "id": "potion.large", "display_name": "Large Potion", "tier": 3, "gold_cost": 52, "health_restore": 120, "mana_restore": 90, "cooldown_seconds": 6 }
+    ]
+  }
 }

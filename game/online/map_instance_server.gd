@@ -24,6 +24,10 @@ var content_package_digest := ""
 var processed_combat_event_count := 0
 var authority_poll_in_flight := false
 var pending_skill_reward_ids := {}
+var pending_journey_checkpoints := {}
+var journey_checkpoint_in_flight := {}
+var journey_state_versions := {}
+var journey_action_receipts := {}
 
 func start(instance: Dictionary, gateway: NakamaMapAuthorityGateway) -> void:
 	authority_gateway = gateway
@@ -79,6 +83,8 @@ func _process(delta: float) -> void:
 		tick_accumulator -= AuthoritativeCombat.TICK_SECONDS
 		combat.step()
 		for event in combat.events.slice(processed_combat_event_count):
+			if event.type == "experience_awarded":
+				_queue_journey_checkpoint(event.character_id, combat.journey.durable_state(event.character_id))
 			if event.type == "monster_defeated":
 				var reward := combat.skill_book_reward(event.character_id, event.monster_id, event.tick)
 				var pending_for_character: Array = pending_skill_reward_ids.get(event.character_id, [])
@@ -110,6 +116,45 @@ func _handle_client_message(peer_id: int, message: Dictionary) -> void:
 	if message.get("type") == "refresh_skill_access":
 		_refresh_skill_access(peer_id)
 		return
+	if message.get("type") == "journey_action":
+		if not combat.peer_character_ids.has(peer_id):
+			_send(peer_id, {"type": "journey_rejected", "reason": "not_admitted"})
+			return
+		var character_id: String = combat.peer_character_ids[peer_id]
+		var operation_id := str(message.get("operation_id", ""))
+		if operation_id.is_empty():
+			_send(peer_id, {"type": "journey_rejected", "reason": "operation_id_required"})
+			return
+		var action_name := str(message.get("action", ""))
+		var receipt_key := "%s:%s:%s" % [character_id, action_name, operation_id]
+		if journey_action_receipts.has(receipt_key):
+			var prior: Dictionary = journey_action_receipts[receipt_key]
+			_send(peer_id, prior)
+			return
+		var result: Dictionary
+		match str(message.get("action", "")):
+			"enter_hotspot":
+				result = combat.enter_hotspot(character_id, str(message.get("hotspot_id", "")))
+			"travel_route":
+				result = combat.travel_route(character_id, str(message.get("route_id", "")))
+			"return_to_hub":
+				result = combat.return_to_hub(character_id)
+			"use_potion":
+				result = combat.use_potion(character_id, str(message.get("potion_id", "")))
+			"buy_potion":
+				result = combat.buy_potion(character_id, str(message.get("potion_id", "")))
+			_:
+				result = {"accepted": false, "reason": "journey_action_unavailable"}
+		if result.get("accepted") == true:
+			_queue_journey_checkpoint(character_id, combat.journey.durable_state(character_id))
+			var update := {"type": "journey_updated", "journey_state": result.journey_state, "pack": result.get("pack", {})}
+			journey_action_receipts[receipt_key] = update
+			_send(peer_id, update)
+		else:
+			var rejection := {"type": "journey_rejected", "reason": result.get("reason", "journey_action_rejected")}
+			journey_action_receipts[receipt_key] = rejection
+			_send(peer_id, rejection)
+		return
 
 func _on_admission_redeemed(peer_id: int, result: Dictionary) -> void:
 	if result.get("accepted") != true:
@@ -119,7 +164,8 @@ func _on_admission_redeemed(peer_id: int, result: Dictionary) -> void:
 	if admitted.get("accepted") != true:
 		_send(peer_id, {"type": "admission_rejected", "reason": admitted.reason})
 		return
-	_send(peer_id, {"type": "admitted", "character_id": result.character_id, "authority_generation": authority_generation, "active_skill_ids": admitted.active_skill_ids, "learned_skill_ids": admitted.get("learned_skill_ids", []), "available_skill_ids": admitted.get("available_skill_ids", admitted.active_skill_ids), "skill_book_records": admitted.get("skill_book_records", []), "character_state_version": result.get("character_state_version", ""), "server_tick": combat.tick})
+	journey_state_versions[result.character_id] = result.get("character_state_version", "")
+	_send(peer_id, {"type": "admitted", "character_id": result.character_id, "authority_generation": authority_generation, "active_skill_ids": admitted.active_skill_ids, "learned_skill_ids": admitted.get("learned_skill_ids", []), "available_skill_ids": admitted.get("available_skill_ids", admitted.active_skill_ids), "skill_book_records": admitted.get("skill_book_records", []), "journey_state": admitted.get("journey_state", {}), "character_state_version": result.get("character_state_version", ""), "server_tick": combat.tick})
 
 func _on_authority_lost(reason: String) -> void:
 	if not combat.authority_active:
@@ -167,6 +213,33 @@ func _record_skill_book_reward(event: Dictionary, reward: Dictionary, operation_
 		if combat.peer_character_ids[peer_id] == event.character_id:
 			_send(peer_id, {"type": "skill_book_awarded", "skill_id": reward.skill_id, "skill_book_id": reward.skill_book_id, "character_state_version": after.get("character_state_version", "")})
 			return
+
+func _queue_journey_checkpoint(character_id: String, journey_state: Dictionary) -> void:
+	if authority_gateway == null or not authority_gateway.has_method("record_journey_checkpoint") or journey_state.is_empty():
+		return
+	pending_journey_checkpoints[character_id] = journey_state.duplicate(true)
+	if not journey_checkpoint_in_flight.get(character_id, false):
+		journey_checkpoint_in_flight[character_id] = true
+		call_deferred("_flush_journey_checkpoint", character_id)
+
+func _flush_journey_checkpoint(character_id: String) -> void:
+	while pending_journey_checkpoints.has(character_id) and combat.authority_active:
+		var state: Dictionary = pending_journey_checkpoints[character_id]
+		var operation_id := "journey-checkpoint:%s:%s:%s" % [instance_id, character_id, int(state.get("progression_sequence", 0))]
+		var result: Dictionary = await authority_gateway.record_journey_checkpoint(character_id, state, operation_id, journey_state_versions.get(character_id, ""))
+		if result.get("accepted") != true:
+			journey_checkpoint_in_flight.erase(character_id)
+			if combat.authority_active and pending_journey_checkpoints.has(character_id):
+				await get_tree().create_timer(1.0).timeout
+				if combat.authority_active and pending_journey_checkpoints.has(character_id) and not journey_checkpoint_in_flight.get(character_id, false):
+					journey_checkpoint_in_flight[character_id] = true
+					call_deferred("_flush_journey_checkpoint", character_id)
+			return
+		if result.has("character_state_version"):
+			journey_state_versions[character_id] = result.character_state_version
+		if pending_journey_checkpoints.get(character_id, {}) == state:
+			pending_journey_checkpoints.erase(character_id)
+	journey_checkpoint_in_flight.erase(character_id)
 
 func _refresh_skill_access(peer_id: int) -> void:
 	if not combat.peer_character_ids.has(peer_id):
@@ -220,7 +293,8 @@ func _configure_combat() -> Dictionary:
 		"blocked_terrain_segments": package.definitions.maps[0].blocked_terrain_segments,
 		"class_definitions": package.definitions.classes,
 		"skill_definitions": package.definitions.skills,
-		"trait_definitions": package.definitions.traits
+		"trait_definitions": package.definitions.traits,
+		"journey_definitions": package.definitions.get("journey", {})
 	})
 	return {
 		"accepted": true,

@@ -10,6 +10,8 @@ signal admission_rejected(reason: String)
 signal input_rejected(reason: String)
 signal skill_book_awarded(skill_id: String, skill_book_id: String)
 signal skill_access_updated(learned_skill_ids: Array, available_skill_ids: Array, skill_book_records: Array)
+signal journey_updated(journey_state: Dictionary, pack: Dictionary)
+signal journey_rejected(reason: String)
 
 var network_peer := ENetMultiplayerPeer.new()
 var ticket := ""
@@ -29,12 +31,14 @@ var active_skill_ids: Array = []
 var learned_skill_ids: Array = []
 var skill_book_records: Array = []
 var character_state_version := ""
+var journey_state: Dictionary = {}
 var predicted_position := Vector2(300.0, 390.0)
 var prediction_accumulator := 0.0
 var snapshots := {}
 var remote_snapshot_buffers := {}
 var latest_server_tick := 0
 var admission_sent := false
+var journey_operation_sequence := 0
 
 func connect_to_map(gameplay_endpoint: String, admission_ticket: String, expected_content_package_id := "", expected_content_package_digest := "", expected_instance_id := "") -> Error:
 	var parts := gameplay_endpoint.rsplit(":", true, 1)
@@ -63,6 +67,27 @@ func request_active_skill(action_id: String, monster_id := "", ground := Vector2
 func request_skill_access_refresh() -> void:
 	if not character_id.is_empty():
 		_send({"type": "refresh_skill_access"})
+
+func enter_hotspot(hotspot_id: String) -> void:
+	_send_journey_action("enter_hotspot", {"hotspot_id": hotspot_id})
+
+func travel_route(route_id: String) -> void:
+	_send_journey_action("travel_route", {"route_id": route_id})
+
+func return_to_hub() -> void:
+	_send_journey_action("return_to_hub", {})
+
+func use_potion(potion_id: String) -> void:
+	_send_journey_action("use_potion", {"potion_id": potion_id})
+
+func buy_potion(potion_id: String) -> void:
+	_send_journey_action("buy_potion", {"potion_id": potion_id})
+
+func _send_journey_action(action: String, payload: Dictionary) -> void:
+	journey_operation_sequence += 1
+	var message := {"type": "journey_action", "action": action, "operation_id": "journey:%s:%d" % [character_id, journey_operation_sequence]}
+	message.merge(payload)
+	_send(message)
 
 func monster_at(point: Vector2) -> String:
 	for entity_id in snapshots:
@@ -113,6 +138,7 @@ func _handle_server_message(message: Dictionary) -> void:
 			character_state_version = message.get("character_state_version", "")
 			active_skill_ids = message.get("available_skill_ids", active_skill_ids)
 			character_state_version = message.get("character_state_version", character_state_version)
+			journey_state = message.get("journey_state", journey_state)
 			admitted.emit(character_id)
 		"admission_rejected":
 			admission_rejected.emit(message.reason)
@@ -130,6 +156,11 @@ func _handle_server_message(message: Dictionary) -> void:
 			skill_access_updated.emit(learned_skill_ids, active_skill_ids, skill_book_records)
 		"skill_access_rejected":
 			input_rejected.emit(message.get("reason", "skill_access_unavailable"))
+		"journey_updated":
+			journey_state = message.get("journey_state", journey_state)
+			journey_updated.emit(journey_state, message.get("pack", {}))
+		"journey_rejected":
+			journey_rejected.emit(message.get("reason", "journey_action_rejected"))
 		"snapshot":
 			_receive_snapshot(message.snapshot)
 
@@ -162,6 +193,8 @@ func _receive_snapshot(snapshot: Dictionary) -> void:
 		var id: String = character.character_id
 		if id == character_id:
 			predicted_position = predicted_position.lerp(_vector(character.position), 0.2)
+			if character.has("journey_state"):
+				journey_state = character.journey_state
 		else:
 			_buffer_remote_entity(id, character, latest_server_tick)
 	for monster in snapshot.monsters:

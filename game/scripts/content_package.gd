@@ -44,7 +44,8 @@ static func admit_document(document: Dictionary, runtime_simulation: String) -> 
 			"skills": document.skills,
 			"traits": document.traits,
 			"monsters": document.monsters,
-			"maps": document.maps
+			"maps": document.maps,
+			"journey": document.get("journey", {})
 		}
 	})
 	var digest := _digest(authoritative)
@@ -57,7 +58,8 @@ static func admit_document(document: Dictionary, runtime_simulation: String) -> 
 			"skills": _display_definitions(document.skills),
 			"traits": _display_definitions(document.traits),
 			"monsters": _display_definitions(document.monsters),
-			"maps": _display_definitions(document.maps)
+			"maps": _display_definitions(document.maps),
+			"journey": _display_journey(document.get("journey", {}))
 		}
 	})
 	var identified_authoritative: Dictionary = _deep_freeze({"digest": digest, "package": authoritative})
@@ -134,6 +136,10 @@ static func _validate(document: Dictionary, runtime_simulation: String) -> Strin
 		for monster_id in map_definition.monster_ids:
 			if not identities_by_group["monsters"].has(monster_id):
 				return "Map references a missing monster: %s." % monster_id
+	if document.has("journey"):
+		var journey_error := _validate_journey(document.journey, identities_by_group["monsters"])
+		if not journey_error.is_empty():
+			return journey_error
 	for skill_definition in document.skills:
 		if not _has_fields(skill_definition, ["kind", "targeting", "effect", "damage", "range", "cooldown_seconds", "mana_cost", "energy_required"]):
 			return "Every Skill requires its kind, targeting, effect, combat values, Mana, and Energy."
@@ -166,6 +172,60 @@ static func _validate(document: Dictionary, runtime_simulation: String) -> Strin
 				return "Passive Trait effect values must be positive: %s." % trait_definition.id
 	return ""
 
+static func _validate_journey(journey: Variant, monster_ids: Dictionary) -> String:
+	if not (journey is Dictionary) or not journey.has_all(["experience_curve", "maps", "potions"]):
+		return "Journey content requires an experience curve, Maps, and potion tiers."
+	var curve: Dictionary = journey.experience_curve
+	if not curve.has_all(["base", "per_level", "maximum_level"]) or not _is_positive_number(curve.base) or not _is_positive_number(curve.per_level) or int(curve.maximum_level) < 1:
+		return "Journey experience curve is invalid."
+	if not (journey.maps is Array) or journey.maps.is_empty():
+		return "Journey requires at least one Map."
+	var journey_map_ids := {}
+	for map_definition in journey.maps:
+		if not (map_definition is Dictionary) or not map_definition.has("id") or not _is_definition_id(map_definition.id) or journey_map_ids.has(map_definition.id):
+			return "Journey Map identities must be stable and unique."
+		journey_map_ids[map_definition.id] = true
+	for map_definition in journey.maps:
+		if not (map_definition is Dictionary) or not map_definition.has_all(["id", "display_name", "primary_hub", "world_bands", "routes"]):
+			return "Journey Map definitions require a hub, World Bands, and routes."
+		if not _is_definition_id(map_definition.id) or not (map_definition.primary_hub is String) or map_definition.primary_hub.is_empty() or not (map_definition.world_bands is Array) or map_definition.world_bands.is_empty() or not (map_definition.routes is Array):
+			return "Journey Map definition is invalid: %s." % map_definition.get("id", "unknown")
+		for band in map_definition.world_bands:
+			if not (band is Dictionary) or not band.has_all(["id", "display_name", "minimum_level", "hotspots"]) or not _is_positive_number(band.minimum_level) or not (band.hotspots is Array) or band.hotspots.size() < 2:
+				return "Every World Band requires at least two Hotspots."
+			for hotspot in band.hotspots:
+				if not (hotspot is Dictionary) or not hotspot.has_all(["id", "display_name", "kind", "minimum_level", "pack_size", "monster_id", "experience", "gold", "spawn_regions"]):
+					return "Every Hotspot requires its route and dense-pack fields."
+				if not _is_definition_id(hotspot.id) or hotspot.kind not in ["Open Hotspot", "Confined Hotspot"] or not _is_positive_number(hotspot.minimum_level) or not _is_positive_number(hotspot.pack_size) or not monster_ids.has(hotspot.monster_id) or not _is_positive_number(hotspot.experience) or not _is_positive_number(hotspot.gold) or not (hotspot.spawn_regions is Array) or hotspot.spawn_regions.size() < 2:
+					return "Hotspot definition is invalid: %s." % hotspot.get("id", "unknown")
+				var region_ids := {}
+				for region in hotspot.spawn_regions:
+					if not (region is Dictionary) or not region.has_all(["id", "origin", "radius"]) or not _is_definition_id(region.id) or region_ids.has(region.id) or not (region.origin is Array) or region.origin.size() != 2 or not _is_number(region.origin[0]) or not _is_number(region.origin[1]) or not _is_positive_number(region.radius):
+						return "Every Hotspot requires two bounded Spawn Regions with unique identities."
+					region_ids[region.id] = true
+		for route in map_definition.routes:
+			if not (route is Dictionary) or not route.has_all(["id", "display_name", "destination_map_id", "destination_hub", "required_level"]) or not _is_definition_id(route.id) or not _is_positive_number(route.required_level):
+				return "Journey routes require a destination and level gate."
+			if not journey_map_ids.has(route.destination_map_id):
+				return "Journey route references a missing destination Map: %s." % route.destination_map_id
+			var destination_map: Dictionary = {}
+			for candidate_map in journey.maps:
+				if candidate_map.id == route.destination_map_id:
+					destination_map = candidate_map
+					break
+			if destination_map.get("primary_hub", "") != route.destination_hub:
+				return "Journey route destination hub does not match its destination Map: %s." % route.id
+	var potion_tiers := {}
+	for potion in journey.potions:
+		if not (potion is Dictionary) or not potion.has_all(["id", "display_name", "tier", "gold_cost", "health_restore", "mana_restore", "cooldown_seconds"]) or int(potion.tier) < 1 or int(potion.tier) > 3 or not _is_positive_number(potion.gold_cost) or not _is_positive_number(potion.health_restore) or not _is_positive_number(potion.mana_restore) or not _is_positive_number(potion.cooldown_seconds):
+			return "Journey potion tiers must define bounded manual recovery."
+		if potion_tiers.has(int(potion.tier)):
+			return "Journey potion tiers must be unique."
+		potion_tiers[int(potion.tier)] = true
+	if potion_tiers.size() != 3 or not potion_tiers.has(1) or not potion_tiers.has(2) or not potion_tiers.has(3):
+		return "Journey requires exactly three potion tiers."
+	return ""
+
 static func _has_fields(definition: Dictionary, fields: Array) -> bool:
 	for field in fields:
 		if not definition.has(field):
@@ -192,6 +252,22 @@ static func _display_definitions(definitions: Array) -> Array:
 	for definition in definitions:
 		display_definitions.append({"id": definition.id, "display_name": definition.display_name})
 	return display_definitions
+
+static func _display_journey(journey: Dictionary) -> Dictionary:
+	var result := {"maps": [], "potions": []}
+	for map_definition in journey.get("maps", []):
+		var map_display := {"id": map_definition.id, "display_name": map_definition.display_name, "primary_hub": map_definition.primary_hub, "world_bands": [], "routes": []}
+		for band in map_definition.get("world_bands", []):
+			var band_display := {"id": band.id, "display_name": band.display_name, "minimum_level": band.minimum_level, "hotspots": []}
+			for hotspot in band.get("hotspots", []):
+				band_display.hotspots.append({"id": hotspot.id, "display_name": hotspot.display_name, "kind": hotspot.kind, "minimum_level": hotspot.minimum_level, "pack_size": hotspot.pack_size})
+			map_display.world_bands.append(band_display)
+		for route in map_definition.get("routes", []):
+			map_display.routes.append({"id": route.id, "display_name": route.display_name, "destination_map_id": route.destination_map_id, "required_level": route.required_level})
+		result.maps.append(map_display)
+	for potion in journey.get("potions", []):
+		result.potions.append({"id": potion.id, "display_name": potion.display_name, "tier": potion.tier})
+	return result
 
 static func _is_definition_id(value) -> bool:
 	if not (value is String):

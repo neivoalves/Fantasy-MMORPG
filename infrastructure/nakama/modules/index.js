@@ -75,6 +75,8 @@ function mapAuthorityRpc(ctx, logger, nk, payload) {
       return completeContentCutover(ctx, nk, request);
     case "record_skill_book":
       return recordSkillBook(nk, request);
+    case "record_journey_checkpoint":
+      return recordJourneyCheckpoint(nk, request);
     default:
       return rejected("action_unavailable");
   }
@@ -807,6 +809,69 @@ function recordSkillBook(nk, request) {
   return result;
 }
 
+function recordJourneyCheckpoint(nk, request) {
+  if (!validOperationRequest(request) || typeof request.character_id !== "string" || typeof request.instance_id !== "string" || typeof request.authority_generation !== "number" || typeof request.expected_character_version !== "string" || request.journey_state === null || typeof request.journey_state !== "object") {
+    return rejected("journey_checkpoint_invalid");
+  }
+  var durableState = normalizeJourneyCheckpoint(request.journey_state);
+  if (durableState === null || durableState.character_id !== request.character_id) {
+    return rejected("journey_checkpoint_invalid");
+  }
+  var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
+  if (sessions.length !== 1 || sessions[0].value.state !== "Admitted" || sessions[0].value.live_admission === undefined || sessions[0].value.live_admission.instance_id !== request.instance_id || sessions[0].value.live_admission.authority_generation !== request.authority_generation) {
+    return rejected("gameplay_session_unavailable");
+  }
+  var accountId = sessions[0].value.account_id;
+  var records = nk.storageRead([{ collection: "characters", key: request.character_id, userId: accountId }]);
+  if (records.length !== 1) {
+    return rejected("character_unavailable");
+  }
+  var character = records[0].value;
+  var existingSequence = character.journey_state && typeof character.journey_state.progression_sequence === "number" ? character.journey_state.progression_sequence : -1;
+  if (Number(durableState.progression_sequence) <= existingSequence) {
+    return accepted({ character_id: request.character_id, checkpoint_sequence: existingSequence, applied: false });
+  }
+  character.journey_state = durableState;
+  try {
+    nk.storageWrite([userWrite("characters", character.character_id, accountId, character, request.expected_character_version || records[0].version)]);
+  } catch (error) {
+    return rejected("journey_checkpoint_unavailable");
+  }
+  var refreshed = nk.storageRead([{ collection: "characters", key: character.character_id, userId: accountId }]);
+  return accepted({ character_id: character.character_id, checkpoint_sequence: Number(durableState.progression_sequence), character_state_version: refreshed.length === 1 ? refreshed[0].version : "", applied: true });
+}
+
+function normalizeJourneyCheckpoint(value) {
+  var integerFields = ["level", "experience", "gold", "progression_sequence"];
+  var stringFields = ["character_id", "current_map_id"];
+  for (var i = 0; i < integerFields.length; i += 1) {
+    if (typeof value[integerFields[i]] !== "number" || !Number.isInteger(value[integerFields[i]]) || value[integerFields[i]] < 0) return null;
+  }
+  for (var j = 0; j < stringFields.length; j += 1) {
+    if (typeof value[stringFields[j]] !== "string" || value[stringFields[j]].length === 0) return null;
+  }
+  if (!Array.isArray(value.unlocked_map_ids) || !Array.isArray(value.unlocked_route_ids) || value.unlocked_map_ids.some(function (id) { return typeof id !== "string"; }) || value.unlocked_route_ids.some(function (id) { return typeof id !== "string"; })) return null;
+  if (value.potion_inventory === null || typeof value.potion_inventory !== "object") return null;
+  var potionInventory = {};
+  var potionIds = Object.keys(value.potion_inventory);
+  for (var k = 0; k < potionIds.length; k += 1) {
+    var potionCount = value.potion_inventory[potionIds[k]];
+    if (typeof potionCount !== "number" || !Number.isInteger(potionCount) || potionCount < 0) return null;
+    potionInventory[potionIds[k]] = potionCount;
+  }
+  return {
+    character_id: value.character_id,
+    level: value.level,
+    experience: value.experience,
+    gold: value.gold,
+    current_map_id: value.current_map_id,
+    unlocked_map_ids: value.unlocked_map_ids.slice(),
+    unlocked_route_ids: value.unlocked_route_ids.slice(),
+    potion_inventory: potionInventory,
+    progression_sequence: value.progression_sequence
+  };
+}
+
 function pollAuthorityState(nk, request) {
   var records = nk.storageRead([serverKey("map_instances", request.instance_id)]);
   if (records.length !== 1 || records[0].value.authority_generation !== request.authority_generation) {
@@ -1044,6 +1109,7 @@ function admissionResult(session, ticket, character, characterVersion) {
     learned_skill_ids: character.learned_skill_ids || [],
     available_skill_ids: characterAvailableSkills(character),
     skill_book_records: character.skill_book_records || [],
+    journey_state: character.journey_state || {},
     character_state_version: characterVersion
   };
   if (ticket.admission_kind === "recovery") {

@@ -67,6 +67,17 @@ func record_skill_book(character_id: String, skill_id: String, book_id: String, 
 		"authority_generation": authority_generation
 	})
 
+func record_journey_checkpoint(character_id: String, journey_state: Dictionary, operation_id: String, expected_character_version: String) -> Dictionary:
+	return await _authority_rpc({
+		"action": "record_journey_checkpoint",
+		"character_id": character_id,
+		"journey_state": journey_state,
+		"operation_id": operation_id,
+		"expected_character_version": expected_character_version,
+		"instance_id": instance_id,
+		"authority_generation": authority_generation
+	})
+
 func _authority_rpc(command: Dictionary) -> Dictionary:
 	if runtime_http_key.is_empty() or map_authority_key.is_empty():
 		return {"accepted": false, "reason": "map_authority_unconfigured"}

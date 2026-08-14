@@ -13,7 +13,7 @@ func _ready() -> void:
 	help_label.position = Vector2(28, 52)
 	help_label.add_theme_font_size_override("font_size", 16)
 	help_label.modulate = Color("c7d8ca")
-	help_label.text = "Isometric WASD movement  •  Left-click: Basic Attack  •  R: Reattachment or Recovery"
+	help_label.text = "Isometric WASD  •  Left-click: Basic Attack  •  F1/F2: Aurevia Hotspots  •  H: Primary Hub  •  T: Tenebris route  •  Z/X/C: buy Potions  •  6/7/8: use Potions"
 	add_child(help_label)
 
 func show_status(text: String) -> void:

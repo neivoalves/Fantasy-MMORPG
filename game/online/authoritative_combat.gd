@@ -3,6 +3,7 @@ extends RefCounted
 
 const TICK_RATE := 20
 const TICK_SECONDS := 1.0 / TICK_RATE
+const JourneyProgression = preload("res://online/journey_progression.gd")
 
 var authority_active := true
 var authority_generation := 0
@@ -24,6 +25,8 @@ var characters := {}
 var peer_character_ids := {}
 var monsters := {}
 var events: Array[Dictionary] = []
+var journey := JourneyProgression.new()
+var spawn_region_rotation := 0
 
 func configure(rules: Dictionary) -> void:
 	authority_generation = rules.authority_generation
@@ -37,6 +40,8 @@ func configure(rules: Dictionary) -> void:
 	interest_radius = rules.get("interest_radius", interest_radius)
 	barrier_cap_ratio = rules.get("barrier_cap_ratio", barrier_cap_ratio)
 	blocked_terrain_segments = rules.get("blocked_terrain_segments", blocked_terrain_segments)
+	if rules.get("journey_definitions", {}) is Dictionary and not rules.get("journey_definitions", {}).is_empty():
+		journey.configure(rules.journey_definitions)
 	class_definitions = _definitions_by_id(rules.get("class_definitions", []))
 	skill_definitions = _definitions_by_id(rules.get("skill_definitions", []))
 	trait_definitions = _definitions_by_id(rules.get("trait_definitions", []))
@@ -65,7 +70,8 @@ func configure_class_kits(overrides: Dictionary = {}) -> void:
 		"blocked_terrain_segments": overrides.get("blocked_terrain_segments", package.definitions.maps[0].blocked_terrain_segments),
 		"class_definitions": package.definitions.classes,
 		"skill_definitions": package.definitions.skills,
-		"trait_definitions": package.definitions.traits
+		"trait_definitions": package.definitions.traits,
+		"journey_definitions": package.definitions.get("journey", {})
 	})
 
 func class_kit(class_id: String) -> Dictionary:
@@ -96,20 +102,22 @@ func admit(admission: Dictionary, peer_id: int, spawn_position := Vector2(300.0,
 	for skill_id in available_skill_ids:
 		if not kit.active_skill_ids.has(skill_id):
 			return _rejected("skill_access_invalid")
+	var journey_state := journey.create_character(character_id, character_maximum_health, maximum_mana, admission.get("journey_state", {}))
 	characters[character_id] = {
 		"character_id": character_id, "class_id": class_id, "position": spawn_position,
-		"health": character_maximum_health, "maximum_health": character_maximum_health,
-		"mana": maximum_mana, "maximum_mana": maximum_mana,
+		"health": int(journey_state.health), "maximum_health": int(journey_state.maximum_health),
+		"mana": int(journey_state.mana), "maximum_mana": int(journey_state.maximum_mana),
 		"energy": energy, "agility": agility, "melee_reach_bonus": float(build_path.get("melee_reach_bonus", 0)), "incoming_damage_reduction": float(build_path.get("incoming_damage_reduction", 0)),
 		"damage_bonus": float(build_path.get("damage_bonus", 0)), "basic_attack_cooldown_multiplier": float(build_path.get("basic_attack_cooldown_multiplier", 1)),
 		"available_skill_ids": available_skill_ids.duplicate(), "learned_skill_ids": learned_skill_ids.duplicate(),
 		"skill_book_records": admission.get("skill_book_records", []).duplicate(true),
 		"input": Vector2.ZERO, "last_sequence": -1, "next_action_request_tick": 0,
 		"cooldowns": {}, "basic_attack_target_id": "", "dead_until_tick": 0,
+		"journey_state": journey_state,
 		"barrier_contributions": {}, "effects": {}, "channels": [], "pending_active": {}
 	}
 	peer_character_ids[peer_id] = character_id
-	return {"accepted": true, "character_id": character_id, "class_id": class_id, "active_skill_ids": kit.active_skill_ids, "available_skill_ids": available_skill_ids, "learned_skill_ids": learned_skill_ids, "skill_book_records": characters[character_id].skill_book_records, "tick": tick}
+	return {"accepted": true, "character_id": character_id, "class_id": class_id, "active_skill_ids": kit.active_skill_ids, "available_skill_ids": available_skill_ids, "learned_skill_ids": learned_skill_ids, "skill_book_records": characters[character_id].skill_book_records, "journey_state": journey_state, "tick": tick}
 
 func update_skill_access(character_id: String, available_skill_ids: Array, learned_skill_ids: Array = []) -> Dictionary:
 	if not characters.has(character_id):
@@ -172,7 +180,9 @@ func step() -> void:
 			continue
 		var speed_multiplier := 0.5 if not character.channels.is_empty() else 1.0
 		character.position += character.input * movement_speed * speed_multiplier * TICK_SECONDS
-		character.mana = mini(character.maximum_mana, character.mana + ceili((4.0 + float(character.energy) * 0.1) * TICK_SECONDS))
+		_sync_character_to_journey(character)
+		var recovered := journey.recover(character_id, TICK_SECONDS, _is_in_combat(character), tick)
+		_sync_journey_state(character, recovered)
 		_process_pending_active(character)
 		_process_basic_attack(character)
 		_process_channels(character)
@@ -205,6 +215,43 @@ func living_monster_count() -> int:
 		if monster.health > 0:
 			count += 1
 	return count
+
+func enter_hotspot(character_id: String, hotspot_id: String) -> Dictionary:
+	var result := journey.enter_hotspot(character_id, hotspot_id)
+	if result.get("accepted") != true:
+		return result
+	_spawn_pack(int(result.pack.pack_size), result.pack.get("spawn_regions", []), hotspot_id, character_id)
+	_sync_journey_state(characters[character_id], result.journey_state)
+	return {"accepted": true, "journey_state": characters[character_id].journey_state.duplicate(true), "pack": result.pack}
+
+func travel_route(character_id: String, route_id: String) -> Dictionary:
+	var result := journey.travel(character_id, route_id)
+	if result.get("accepted") != true:
+		return result
+	_sync_journey_state(characters[character_id], result.journey_state)
+	return result
+
+func return_to_hub(character_id: String) -> Dictionary:
+	var result := journey.return_to_hub(character_id)
+	if result.get("accepted") != true:
+		return result
+	_spawn_pack(0, [], "", character_id)
+	_sync_journey_state(characters[character_id], result.journey_state)
+	return result
+
+func use_potion(character_id: String, potion_id: String) -> Dictionary:
+	var result := journey.use_potion(character_id, potion_id, tick)
+	if result.get("accepted") != true:
+		return result
+	_sync_journey_state(characters[character_id], result.journey_state)
+	return {"accepted": true, "potion_id": potion_id, "journey_state": characters[character_id].journey_state.duplicate(true)}
+
+func buy_potion(character_id: String, potion_id: String) -> Dictionary:
+	var result := journey.buy_potion(character_id, potion_id)
+	if result.get("accepted") != true:
+		return result
+	_sync_journey_state(characters[character_id], result.journey_state)
+	return {"accepted": true, "potion_id": potion_id, "journey_state": characters[character_id].journey_state.duplicate(true)}
 
 func apply_damage(character_id: String, amount: int, source := "") -> void:
 	if characters.has(character_id):
@@ -408,6 +455,10 @@ func _damage_monster(monster: Dictionary, damage: int, character_id: String) -> 
 	events.append({"type": "skill_hit", "character_id": character_id, "monster_id": monster.monster_id, "damage": damage, "tick": tick})
 	if monster.health == 0:
 		events.append({"type": "monster_defeated", "character_id": character_id, "monster_id": monster.monster_id, "tick": tick})
+		var progression := journey.record_monster_defeat(character_id, str(monster.get("hotspot_id", "")), tick)
+		if progression.get("accepted") == true:
+			_sync_journey_state(characters[character_id], progression.journey_state)
+			events.append({"type": "experience_awarded", "character_id": character_id, "amount": progression.experience, "gold": progression.gold, "levels_gained": progression.levels_gained, "journey_state": characters[character_id].journey_state.duplicate(true), "tick": tick})
 	return 1
 
 func _damage_monsters_in_radius(origin: Vector2, radius: float, damage: int, character_id: String) -> int:
@@ -490,6 +541,7 @@ func _apply_damage_to_character(character: Dictionary, amount: int, source: Stri
 		if contribution.amount <= 0:
 			character.barrier_contributions.erase(contribution_id)
 	character.health = maxi(0, int(character.health) - remaining)
+	_sync_character_to_journey(character)
 	events.append({"type": "monster_hit", "monster_id": source, "character_id": character.character_id, "damage": amount, "tick": tick})
 	if character.health == 0:
 		character.dead_until_tick = tick + TICK_RATE
@@ -513,6 +565,31 @@ func _barrier_value(character: Dictionary) -> int:
 		total += int(contribution.amount)
 	return total
 
+func _sync_journey_state(character: Dictionary, state: Dictionary) -> void:
+	character.journey_state = state.duplicate(true)
+	character.health = int(state.get("health", character.health))
+	character.maximum_health = int(state.get("maximum_health", character.maximum_health))
+	character.mana = int(state.get("mana", character.mana))
+	character.maximum_mana = int(state.get("maximum_mana", character.maximum_mana))
+
+func _sync_character_to_journey(character: Dictionary) -> void:
+	var state: Dictionary = journey.characters.get(character.character_id, {})
+	if state.is_empty():
+		return
+	state.health = character.health
+	state.maximum_health = character.maximum_health
+	state.mana = character.mana
+	state.maximum_mana = character.maximum_mana
+
+func _is_in_combat(character: Dictionary) -> bool:
+	if not str(character.get("basic_attack_target_id", "")).is_empty() or not character.get("channels", []).is_empty():
+		return true
+	for monster in monsters.values():
+		var owner_character_id := str(monster.get("owner_character_id", ""))
+		if monster.health > 0 and (owner_character_id.is_empty() or owner_character_id == str(character.character_id)) and character.position.distance_to(monster.position) <= interest_radius:
+			return true
+	return false
+
 func _scaled_damage(character: Dictionary, skill: Dictionary) -> int:
 	var damage := (float(skill.damage) + float(skill.get("energy_scale", 0.0)) * float(character.energy) + float(skill.get("agility_scale", 0.0)) * float(character.agility)) * (1.0 + float(character.get("damage_bonus", 0.0)))
 	for effect in character.effects.values():
@@ -534,10 +611,32 @@ func _nearest_living_character(origin: Vector2) -> Dictionary:
 			nearest_distance = origin.distance_to(character.position)
 	return nearest
 
-func _spawn_pack(pack_size: int) -> void:
+func _spawn_pack(pack_size: int, spawn_regions: Array = [], hotspot_id := "", owner_character_id := "") -> void:
+	var removable_ids: Array = []
+	for monster_id in monsters:
+		var existing_owner := str(monsters[monster_id].get("owner_character_id", ""))
+		var is_legacy_seed := existing_owner.is_empty() and str(monsters[monster_id].get("hotspot_id", "")).is_empty()
+		if existing_owner == owner_character_id or is_legacy_seed:
+			removable_ids.append(monster_id)
+	for monster_id in removable_ids:
+		monsters.erase(monster_id)
+	var legacy_ids := owner_character_id.is_empty() or characters.size() == 1
+	if spawn_regions.is_empty():
+		for index in pack_size:
+			var legacy_monster_id := "monster.%d" % (index + 1) if legacy_ids else "monster:%s:%d" % [owner_character_id, index + 1]
+			monsters[legacy_monster_id] = {"monster_id": legacy_monster_id, "position": Vector2(360.0 + (index % 5) * 42.0, 350.0 + (index / 5) * 44.0), "health": monster_health, "maximum_health": monster_health, "next_attack_tick": 0, "hotspot_id": hotspot_id, "spawn_region_id": "", "owner_character_id": owner_character_id}
+		return
+	var region: Dictionary = {}
+	if not spawn_regions.is_empty():
+		region = spawn_regions[spawn_region_rotation % spawn_regions.size()]
+		spawn_region_rotation += 1
+	var origin := Vector2(float(region.get("origin", [360, 350])[0]), float(region.get("origin", [360, 350])[1]))
+	var radius := float(region.get("radius", 76.0))
 	for index in pack_size:
-		var monster_id := "monster.%d" % (index + 1)
-		monsters[monster_id] = {"monster_id": monster_id, "position": Vector2(360.0 + (index % 5) * 42.0, 350.0 + (index / 5) * 44.0), "health": monster_health, "maximum_health": monster_health, "next_attack_tick": 0}
+		var angle := float(index) / float(maxi(1, pack_size)) * TAU
+		var position := origin + Vector2(cos(angle), sin(angle)) * minf(radius * 0.55, 42.0 + float(index % 3) * 8.0)
+		var monster_id := "monster.%d" % (index + 1) if legacy_ids else "monster:%s:%d" % [owner_character_id, index + 1]
+		monsters[monster_id] = {"monster_id": monster_id, "position": position, "health": monster_health, "maximum_health": monster_health, "next_attack_tick": 0, "hotspot_id": hotspot_id, "spawn_region_id": region.get("id", ""), "owner_character_id": owner_character_id}
 
 func _definitions_by_id(definitions: Array) -> Dictionary:
 	var by_id := {}
@@ -587,7 +686,7 @@ func _charge_crosses_blocked_terrain(start: Vector2, destination: Vector2) -> bo
 	return false
 
 func _character_snapshot(character: Dictionary) -> Dictionary:
-	return {"character_id": character.character_id, "position": [character.position.x, character.position.y], "health": character.health, "maximum_health": character.maximum_health, "mana": character.mana, "maximum_mana": character.maximum_mana, "barrier": _barrier_value(character)}
+	return {"character_id": character.character_id, "position": [character.position.x, character.position.y], "health": character.health, "maximum_health": character.maximum_health, "mana": character.mana, "maximum_mana": character.maximum_mana, "barrier": _barrier_value(character), "journey_state": character.get("journey_state", {}).duplicate(true)}
 
 func _monster_snapshot(monster: Dictionary) -> Dictionary:
 	return {"monster_id": monster.monster_id, "position": [monster.position.x, monster.position.y], "health": monster.health, "maximum_health": monster.maximum_health}

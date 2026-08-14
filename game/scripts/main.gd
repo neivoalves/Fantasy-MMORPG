@@ -28,7 +28,7 @@ func _ready() -> void:
 		return
 	active_package = admission.authoritative.package
 	active_content_digest = admission.authoritative.digest
-	active_map = active_package.definitions.maps[0]
+	active_map = active_package.definitions.journey.maps[0] if not active_package.definitions.get("journey", {}).is_empty() else active_package.definitions.maps[0]
 	hud.show_status("Sign in to enter %s." % admission.display.package_id)
 	var account_login_screen = AccountLoginScreenScene.new()
 	account_login_screen.class_definitions = active_package.definitions.classes
@@ -66,10 +66,12 @@ func _connect_to_map_instance(response: Dictionary) -> void:
 		return
 	if is_instance_valid(online_map_client):
 		online_map_client.queue_free()
-		online_map_client = OnlineMapClientScene.new()
+	online_map_client = OnlineMapClientScene.new()
 	online_map_client.admitted.connect(_on_map_admitted)
 	online_map_client.skill_book_awarded.connect(_on_skill_book_awarded)
 	online_map_client.skill_access_updated.connect(_on_skill_access_updated)
+	online_map_client.journey_updated.connect(_on_journey_updated)
+	online_map_client.journey_rejected.connect(func(reason): hud.show_status("Journey action rejected: %s." % reason))
 	online_map_client.admission_rejected.connect(func(reason): hud.show_status("Map Admission rejected: %s." % reason))
 	online_map_client.input_rejected.connect(func(reason): hud.show_status("Action rejected: %s." % reason))
 	add_child(online_map_client)
@@ -79,7 +81,8 @@ func _connect_to_map_instance(response: Dictionary) -> void:
 func _on_map_admitted(_character_id: String) -> void:
 	map_admitted = true
 	pending_skill_books = online_map_client.skill_book_records.duplicate(true)
-	hud.show_status("Character admitted to %s. Left click: Basic Attack. Keys 1–5 select Active Skills; right click casts. Press L to learn a Skill Book." % active_map.display_name)
+	hud.show_status("Character admitted to %s. F1/F2: early Hotspots. T: Tenebris route. 6–8: shop Potions. Left click: Basic Attack; keys 1–5 select Active Skills." % active_map.display_name)
+	_show_journey_status(online_map_client.journey_state)
 
 func _on_skill_book_awarded(skill_id: String, skill_book_id: String) -> void:
 	pending_skill_books.append({"skill_id": skill_id, "book_id": skill_book_id})
@@ -88,6 +91,16 @@ func _on_skill_book_awarded(skill_id: String, skill_book_id: String) -> void:
 func _on_skill_access_updated(learned: Array, available: Array, books: Array) -> void:
 	pending_skill_books = books.duplicate(true)
 	hud.show_status("Skill learned. Available Active Skills: %s" % ", ".join(available))
+
+func _on_journey_updated(journey_state: Dictionary, pack: Dictionary) -> void:
+	_show_journey_status(journey_state)
+	if not pack.is_empty():
+		hud.show_status("Entered %s. Dense pack: %d monsters; two spawn regions are available." % [pack.get("display_name", "Hotspot"), int(pack.get("pack_size", 0))])
+
+func _show_journey_status(journey_state: Dictionary) -> void:
+	if journey_state.is_empty():
+		return
+	hud.show_status("%s · Level %d · %d/%d Experience · %d Gold · Hub: %s" % [journey_state.get("current_map_id", "Aurevia"), int(journey_state.get("level", 1)), int(journey_state.get("experience", 0)), int(journey_state.get("experience_to_next_level", 0)), int(journey_state.get("gold", 0)), journey_state.get("current_hub", "")])
 
 func _on_skill_learning_response(action: String, response: Dictionary) -> void:
 	if action != "learn_skill":
@@ -120,6 +133,25 @@ func _unhandled_input(event: InputEvent) -> void:
 		learning_skill_book_id = book.get("book_id", "")
 		map_admission_client.request_characters("learn_skill", {"character_id": admitted_character_id, "skill_id": book.get("skill_id", ""), "skill_book_id": book.get("book_id", ""), "operation_id": "learn:%s" % book.get("book_id", ""), "instance_id": online_map_client.instance_id, "authority_generation": online_map_client.authority_generation, "expected_character_version": online_map_client.character_state_version})
 		hud.show_status("Learning %s..." % book.get("skill_id", ""))
+		return
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F1:
+		online_map_client.enter_hotspot("hotspot.windgrass_meadow")
+		return
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F2:
+		online_map_client.enter_hotspot("hotspot.ruined_watchtower")
+		return
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_T:
+		online_map_client.travel_route("route.tenebris_breach")
+		return
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_H:
+		online_map_client.return_to_hub()
+		return
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode >= KEY_6 and event.keycode <= KEY_8:
+		online_map_client.use_potion(["potion.small", "potion.medium", "potion.large"][event.keycode - KEY_6])
+		return
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode in [KEY_Z, KEY_X, KEY_C]:
+		online_map_client.buy_potion({KEY_Z: "potion.small", KEY_X: "potion.medium", KEY_C: "potion.large"}[event.keycode])
+		hud.show_status("Shop Potion purchase requested. Z/X/C buy small, medium, or large tiers.")
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode >= KEY_1 and event.keycode <= KEY_5:
 		selected_active_skill_index = event.keycode - KEY_1

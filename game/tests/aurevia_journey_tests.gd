@@ -1,0 +1,88 @@
+extends SceneTree
+
+const AuthoritativeCombat = preload("res://online/authoritative_combat.gd")
+const ContentPackage = preload("res://scripts/content_package.gd")
+
+var failures := 0
+
+func _init() -> void:
+	_test_package_contains_readable_aurevia_routes()
+	_test_new_character_can_hunt_progress_recover_and_reach_tenebris()
+	quit(1 if failures > 0 else 0)
+
+func _test_package_contains_readable_aurevia_routes() -> void:
+	var admission := ContentPackage.admit_from_file("res://content/packages/phase_0_combat.json", "phase_0.combat.v1")
+	_expect(admission.accepted, "the journey package is admitted by the same compatibility boundary as combat")
+	if not admission.accepted:
+		return
+	var journey: Dictionary = admission.authoritative.package.definitions.journey
+	var aurevia: Dictionary = journey.maps[0]
+	_expect(aurevia.id == "map.aurevia" and aurevia.primary_hub == "aurevia.primary_hub", "Aurevia exposes its Primary Hub")
+	_expect(aurevia.world_bands.size() >= 2, "Aurevia has multiple readable World Bands")
+	_expect(aurevia.world_bands[0].hotspots.size() >= 2, "Hearthward Fields has two independently usable Hotspots")
+	_expect(aurevia.world_bands[0].hotspots[0].spawn_regions.size() >= 2 and aurevia.world_bands[0].hotspots[1].spawn_regions.size() >= 2 and aurevia.world_bands[0].hotspots[0].spawn_regions[0].id != aurevia.world_bands[0].hotspots[0].spawn_regions[1].id, "both early Hotspots have independent bounded Spawn Regions")
+	_expect(aurevia.routes[0].destination_map_id == "map.tenebris", "Aurevia exposes the Tenebris route")
+
+func _test_new_character_can_hunt_progress_recover_and_reach_tenebris() -> void:
+	var combat := AuthoritativeCombat.new()
+	combat.configure_class_kits({"authority_generation": 7, "monster_health": 40, "pack_size": 1})
+	var admitted := combat.admit({"character_id": "journey.one", "character_class": "class.mage", "build_path": "build.mage.destruction", "authority_generation": 7}, 1)
+	_expect(admitted.accepted, "a new character enters Aurevia with a Journey State")
+	if not admitted.accepted:
+		return
+	_expect(admitted.journey_state.current_map_id == "map.aurevia" and admitted.journey_state.current_hub == "aurevia.primary_hub", "a new character starts at Aurevia's Primary Hub")
+	var first_hotspot := combat.enter_hotspot("journey.one", "hotspot.windgrass_meadow")
+	var second_hotspot := combat.enter_hotspot("journey.one", "hotspot.ruined_watchtower")
+	_expect(first_hotspot.accepted and second_hotspot.accepted, "two early Aurevia Hotspots are independently usable")
+	var before_second_clear: int = combat.character_state("journey.one").journey_state.experience
+	combat.receive_input(1, {"sequence": combat.tick + 1, "basic_attack_target_id": "monster.1", "authority_generation": 7, "move": [0.0, 0.0]})
+	for _tick in 20:
+		combat.step()
+	_expect(combat.living_monster_count() == 5 and combat.character_state("journey.one").journey_state.experience - before_second_clear == 48, "a selected Spawn Region creates an isolated dense pack with its own Experience value")
+	combat.apply_damage("journey.one", 20, "journey.test")
+	var damaged_in_pack: Dictionary = combat.character_state("journey.one")
+	for _tick in 20:
+		combat.step()
+	var in_combat_recovered: Dictionary = combat.character_state("journey.one")
+	_expect(in_combat_recovered.health > damaged_in_pack.health, "Health recovers while a character remains in a dense pack")
+	for index in range(1, 6):
+		combat.receive_input(1, {"sequence": combat.tick + 1, "basic_attack_target_id": "monster.%d" % (index + 1), "authority_generation": 7, "move": [0.0, 0.0]})
+		for _tick in 20:
+			combat.step()
+	for _pack in 4:
+		_clear_pack(combat, "journey.one", "hotspot.windgrass_meadow", 5)
+	var before_damage: Dictionary = combat.character_state("journey.one")
+	_expect(int(before_damage.journey_state.experience) > 0 and int(before_damage.journey_state.gold) > 120, "dense-pack clears award level-relevant Experience and Gold")
+	combat.apply_damage("journey.one", 70, "journey.test")
+	var damaged: Dictionary = combat.character_state("journey.one")
+	_expect(not combat.travel_route("journey.one", "route.tenebris_breach").accepted, "the Tenebris route cannot be started from a Hotspot")
+	combat.use_potion("journey.one", "potion.medium")
+	var after_potion: Dictionary = combat.character_state("journey.one")
+	_expect(after_potion.health > damaged.health and after_potion.journey_state.potion_inventory["potion.medium"] == 0, "a manually selected shop Potion restores Health and consumes inventory")
+	_expect(not combat.buy_potion("journey.one", "potion.large").accepted, "shop purchases require returning to the Primary Hub")
+	combat.return_to_hub("journey.one")
+	var gold_before_purchase: int = after_potion.journey_state.gold
+	var purchase := combat.buy_potion("journey.one", "potion.large")
+	_expect(purchase.accepted and purchase.journey_state.potion_inventory["potion.large"] == 1 and purchase.journey_state.gold < gold_before_purchase, "the three potion tiers are sold through the shop boundary")
+	combat.apply_damage("journey.one", 80, "journey.test")
+	var out_of_combat_damaged: Dictionary = combat.character_state("journey.one")
+	for _tick in 100:
+		combat.step()
+	var recovered: Dictionary = combat.character_state("journey.one")
+	_expect(recovered.health > out_of_combat_damaged.health and recovered.mana > 0 and recovered.health - out_of_combat_damaged.health > in_combat_recovered.health - damaged.health, "accelerated Primary Hub recovery restores Health and Mana faster than combat recovery")
+	_expect(int(recovered.journey_state.level) >= 5, "same-tier grinding advances the character through relevant levels")
+	var route := combat.travel_route("journey.one", "route.tenebris_breach")
+	_expect(route.accepted and route.route_unlocked and route.journey_state.current_map_id == "map.aurevia" and route.journey_state.unlocked_route_ids.has("route.tenebris_breach"), "the leveled character unlocks the Tenebris route from Aurevia's Primary Hub")
+
+func _clear_pack(combat: RefCounted, character_id: String, hotspot_id: String, pack_size: int) -> void:
+	combat.enter_hotspot(character_id, hotspot_id)
+	for index in pack_size:
+		combat.receive_input(1, {"sequence": combat.tick + 1, "basic_attack_target_id": "monster.%d" % (index + 1), "authority_generation": 7, "move": [0.0, 0.0]})
+		for _tick in 20:
+			combat.step()
+
+func _expect(condition: bool, message: String) -> void:
+	if condition:
+		return
+	failures += 1
+	push_error("Aurevia Journey test failed: %s" % message)
