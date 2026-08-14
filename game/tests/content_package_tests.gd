@@ -91,6 +91,10 @@ func _test_rejects_skill_access_without_ordinary_or_boss_coverage() -> void:
 	package.classes[0].skill_book_sources[0].boss_guarantee_hotspot_ids = ["hotspot.windgrass_meadow"]
 	result = ContentPackage.admit_document(package, "phase_0.combat.v1")
 	_expect(not result.accepted, "a Boss guarantee cannot replace an ordinary first-journey source")
+	package = _valid_document()
+	package.classes[0].skill_book_sources[0].normal_drop_hotspot_ids = ["hotspot.missing"]
+	result = ContentPackage.admit_document(package, "phase_0.combat.v1")
+	_expect(not result.accepted, "ordinary Skill Book coverage must name a reachable first-journey Hotspot")
 
 func _test_rejects_an_incompatible_runtime() -> void:
 	var result = ContentPackage.admit_document(_valid_document(), "phase_0.combat.v2")
