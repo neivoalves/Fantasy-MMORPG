@@ -95,6 +95,8 @@ func _process(delta: float) -> void:
 				if not reward.is_empty() and not pending_for_character.has(reward.skill_id):
 					var operation_id := "skill-book-drop:%s:%s:%s:%s" % [instance_id, event.character_id, event.monster_id, event.tick]
 					if reward.get("acquisition_source") == "normal_drop":
+						pending_for_character.append(reward.skill_id)
+						pending_skill_reward_ids[event.character_id] = pending_for_character
 						_record_normal_skill_access_attempt(event, reward, operation_id)
 					else:
 						pending_for_character.append(reward.skill_id)
@@ -216,7 +218,7 @@ func _record_skill_book_reward(event: Dictionary, reward: Dictionary, operation_
 	var result: Dictionary = await authority_gateway.record_skill_book(event.character_id, reward.skill_id, reward.skill_book_id, operation_id, before.get("character_state_version", ""))
 	if result.get("accepted") != true:
 		var reason := str(result.get("reason", ""))
-		if combat.authority_active and ["nakama_unavailable", "durable_receipt_unavailable", "skill_book_conflict"].has(reason):
+		if combat.authority_active and ["character_state_changed", "nakama_unavailable", "durable_receipt_unavailable", "skill_book_conflict"].has(reason):
 			await get_tree().create_timer(1.0).timeout
 			if combat.authority_active:
 				_record_skill_book_reward(event, reward, operation_id)
@@ -229,6 +231,7 @@ func _record_skill_book_reward(event: Dictionary, reward: Dictionary, operation_
 				_record_skill_book_reward(event, reward, operation_id)
 		return
 	combat.update_skill_book_records(event.character_id, after.get("skill_book_records", []))
+	journey_state_versions[event.character_id] = after.get("character_state_version", journey_state_versions.get(event.character_id, ""))
 	for peer_id in combat.peer_character_ids:
 		if combat.peer_character_ids[peer_id] == event.character_id:
 			_send(peer_id, {"type": "skill_book_awarded", "skill_id": reward.skill_id, "skill_book_id": reward.skill_book_id, "character_state_version": after.get("character_state_version", "")})
@@ -237,12 +240,24 @@ func _record_skill_book_reward(event: Dictionary, reward: Dictionary, operation_
 func _record_normal_skill_access_attempt(event: Dictionary, reward: Dictionary, operation_id: String) -> void:
 	var before: Dictionary = await authority_gateway.refresh_skill_access(event.character_id)
 	if before.get("accepted") != true:
+		if combat.authority_active and ["nakama_unavailable", "durable_receipt_unavailable"].has(str(before.get("reason", ""))):
+			await get_tree().create_timer(1.0).timeout
+			if combat.authority_active:
+				_record_normal_skill_access_attempt(event, reward, operation_id)
 		return
 	var result: Dictionary = await authority_gateway.record_skill_access_attempt(event.character_id, reward.skill_id, reward.source_hotspot_id, "%s:attempt" % operation_id, before.get("character_state_version", ""))
 	if result.get("accepted") != true:
+		if combat.authority_active and ["character_state_changed", "nakama_unavailable", "durable_receipt_unavailable"].has(str(result.get("reason", ""))):
+			await get_tree().create_timer(1.0).timeout
+			if combat.authority_active:
+				_record_normal_skill_access_attempt(event, reward, operation_id)
 		return
 	var after: Dictionary = await authority_gateway.refresh_skill_access(event.character_id)
 	if after.get("accepted") != true:
+		if combat.authority_active and ["nakama_unavailable", "durable_receipt_unavailable"].has(str(after.get("reason", ""))):
+			await get_tree().create_timer(1.0).timeout
+			if combat.authority_active:
+				_record_normal_skill_access_attempt(event, reward, operation_id)
 		return
 	journey_state_versions[event.character_id] = after.get("character_state_version", journey_state_versions.get(event.character_id, ""))
 	combat.update_skill_access(event.character_id, after.get("available_skill_ids", []), after.get("learned_skill_ids", []))
@@ -252,10 +267,11 @@ func _record_normal_skill_access_attempt(event: Dictionary, reward: Dictionary, 
 			_send(peer_id, {"type": "skill_access_updated", "learned_skill_ids": after.get("learned_skill_ids", []), "available_skill_ids": after.get("available_skill_ids", []), "skill_book_records": after.get("skill_book_records", []), "mentor_offers": after.get("mentor_offers", []), "character_state_version": after.get("character_state_version", "")})
 			break
 	if result.get("normal_drop_due") == true:
-		var pending_for_character: Array = pending_skill_reward_ids.get(event.character_id, [])
-		pending_for_character.append(reward.skill_id)
-		pending_skill_reward_ids[event.character_id] = pending_for_character
 		_record_skill_book_reward(event, reward, operation_id)
+	else:
+		var pending_for_character: Array = pending_skill_reward_ids.get(event.character_id, [])
+		pending_for_character.erase(reward.skill_id)
+		pending_skill_reward_ids[event.character_id] = pending_for_character
 
 func _claim_mentor_offer(peer_id: int, offer_id: String, operation_id: String) -> void:
 	if not combat.peer_character_ids.has(peer_id) or offer_id.is_empty() or operation_id.is_empty():
