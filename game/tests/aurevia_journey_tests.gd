@@ -9,6 +9,7 @@ func _init() -> void:
 	_test_package_contains_readable_aurevia_routes()
 	_test_tenebris_has_a_level_relevant_reset_route()
 	_test_new_character_can_hunt_progress_recover_and_reach_tenebris()
+	_test_reset_rebuilds_level_one_live_resources()
 	quit(1 if failures > 0 else 0)
 
 func _test_package_contains_readable_aurevia_routes() -> void:
@@ -85,6 +86,26 @@ func _test_new_character_can_hunt_progress_recover_and_reach_tenebris() -> void:
 	_expect(int(recovered.journey_state.level) >= 5, "same-tier grinding advances the character through relevant levels")
 	var route := combat.travel_route("journey.one", "route.tenebris_breach")
 	_expect(route.accepted and route.route_unlocked and route.journey_state.current_map_id == "map.tenebris" and route.journey_state.current_hub == "tenebris.primary_hub" and route.journey_state.unlocked_route_ids.has("route.tenebris_breach"), "the leveled character travels from Aurevia's Primary Hub to Tenebris")
+
+func _test_reset_rebuilds_level_one_live_resources() -> void:
+	var combat := AuthoritativeCombat.new()
+	combat.configure_class_kits({"authority_generation": 8})
+	var admitted := combat.admit({"character_id": "reset.live", "character_class": "class.mage", "build_path": "build.mage.destruction", "authority_generation": 8}, 8)
+	_expect(admitted.accepted, "a reset test character is admitted")
+	if not admitted.accepted:
+		return
+	var character: Dictionary = combat.characters["reset.live"]
+	character.maximum_health = 2_095
+	character.health = 1_000
+	character.maximum_mana = 1_756
+	character.mana = 900
+	character.cooldowns = {"skill.arcane_lance": 99}
+	character.barrier_contributions = {"test": {"amount": 50, "until_tick": 99}}
+	character.effects = {"test": {"until_tick": 99}}
+	var reset := combat.apply_durable_reset("reset.live", {"character_id": "reset.live", "level": 1, "experience": 0, "gold": 0, "current_map_id": "map.aurevia", "unlocked_map_ids": ["map.aurevia"], "unlocked_route_ids": [], "potion_inventory": {"potion.small": 3, "potion.medium": 1, "potion.large": 0}, "progression_epoch": 1, "progression_sequence": 401}, 1, 5)
+	var state: Dictionary = combat.character_state("reset.live")
+	_expect(reset.accepted and state.maximum_health == 100 and state.health == 100 and state.maximum_mana == 160 and state.mana == 160, "a Reset immediately restores the class's level-one Health and Mana baselines")
+	_expect(character.cooldowns.is_empty() and character.barrier_contributions.is_empty() and character.effects.is_empty(), "a Reset clears transient combat state")
 
 func _clear_pack(combat: RefCounted, character_id: String, hotspot_id: String, pack_size: int) -> void:
 	combat.enter_hotspot(character_id, hotspot_id)

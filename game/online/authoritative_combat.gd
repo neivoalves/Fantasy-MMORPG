@@ -162,13 +162,27 @@ func apply_durable_reset(character_id: String, durable_state: Dictionary, reset_
 	if not characters.has(character_id):
 		return _rejected("character_unavailable")
 	var character: Dictionary = characters[character_id]
-	var restored := journey.apply_durable_reset(character_id, durable_state, int(character.maximum_health), int(character.maximum_mana))
+	var baseline_resources := _level_one_resources(character)
+	var restored := journey.apply_durable_reset(character_id, durable_state, baseline_resources.maximum_health, baseline_resources.maximum_mana)
 	if restored.get("accepted") == false:
 		return restored
 	_sync_journey_state(character, restored)
+	character.input = Vector2.ZERO
+	character.last_sequence = -1
+	character.next_action_request_tick = 0
+	character.cooldowns = {}
+	character.basic_attack_target_id = ""
+	character.dead_until_tick = 0
+	character.barrier_contributions = {}
+	character.effects = {}
+	character.channels = []
+	character.pending_active = {}
 	character.reset_count = reset_count
 	character.permanent_starting_attribute_points = permanent_starting_attribute_points
 	return {"accepted": true, "journey_state": character.journey_state.duplicate(true), "reset_count": reset_count, "permanent_starting_attribute_points": permanent_starting_attribute_points}
+
+func _level_one_resources(character: Dictionary) -> Dictionary:
+	return {"maximum_health": character_maximum_health, "maximum_mana": 50 + int(character.energy) * 2}
 
 func update_equipment_state(character_id: String, inventory: Array, equipped_item_ids: Dictionary) -> Dictionary:
 	if not characters.has(character_id):

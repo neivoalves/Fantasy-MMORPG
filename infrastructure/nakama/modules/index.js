@@ -933,6 +933,7 @@ function resetCharacter(nk, request) {
     unlocked_map_ids: journeyState.unlocked_map_ids.slice(),
     unlocked_route_ids: journeyState.unlocked_route_ids.slice(),
     potion_inventory: journeyState.potion_inventory,
+    progression_epoch: journeyState.progression_epoch + 1,
     progression_sequence: journeyState.progression_sequence + 1
   };
   if (character.journey_state.unlocked_map_ids.indexOf(resetConfig.restart_map_id) === -1) {
@@ -972,7 +973,8 @@ function recordJourneyCheckpoint(nk, request) {
     durableState.gold = existingJourneyState.gold;
   }
   var existingSequence = character.journey_state && typeof character.journey_state.progression_sequence === "number" ? character.journey_state.progression_sequence : -1;
-  if (Number(durableState.progression_sequence) <= existingSequence) {
+  var existingEpoch = character.journey_state && typeof character.journey_state.progression_epoch === "number" ? character.journey_state.progression_epoch : 0;
+  if (durableState.progression_epoch !== existingEpoch || (durableState.progression_epoch === existingEpoch && Number(durableState.progression_sequence) <= existingSequence)) {
     return accepted({ character_id: request.character_id, checkpoint_sequence: existingSequence, applied: false });
   }
   character.journey_state = durableState;
@@ -1108,6 +1110,7 @@ function normalizeJourneyCheckpoint(value) {
     unlocked_map_ids: value.unlocked_map_ids.slice(),
     unlocked_route_ids: value.unlocked_route_ids.slice(),
     potion_inventory: potionInventory,
+    progression_epoch: typeof value.progression_epoch === "number" && Number.isInteger(value.progression_epoch) && value.progression_epoch >= 0 ? value.progression_epoch : 0,
     progression_sequence: value.progression_sequence
   };
 }

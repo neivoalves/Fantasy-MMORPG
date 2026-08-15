@@ -327,6 +327,7 @@ func _confirm_reset(peer_id: int, operation_id: String) -> void:
 	if refreshed_version.is_empty():
 		return
 	journey_state_versions[character_id] = refreshed_version
+	pending_journey_checkpoints.erase(character_id)
 	var applied := combat.apply_durable_reset(character_id, result.get("journey_state", {}), int(result.get("reset_count", 0)), int(result.get("permanent_starting_attribute_points", 0)))
 	if applied.get("accepted") != true:
 		_send(peer_id, {"type": "reset_rejected", "reason": applied.get("reason", "reset_ineligible")})
@@ -344,7 +345,7 @@ func _queue_journey_checkpoint(character_id: String, journey_state: Dictionary) 
 func _flush_journey_checkpoint(character_id: String) -> void:
 	while pending_journey_checkpoints.has(character_id) and combat.authority_active:
 		var state: Dictionary = pending_journey_checkpoints[character_id]
-		var operation_id := "journey-checkpoint:%s:%s:%s" % [instance_id, character_id, int(state.get("progression_sequence", 0))]
+		var operation_id := "journey-checkpoint:%s:%s:%s:%s" % [instance_id, character_id, int(state.get("progression_epoch", 0)), int(state.get("progression_sequence", 0))]
 		var result: Dictionary = await authority_gateway.record_journey_checkpoint(character_id, state, operation_id, journey_state_versions.get(character_id, ""))
 		if result.get("accepted") != true:
 			journey_checkpoint_in_flight.erase(character_id)

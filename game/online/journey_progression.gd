@@ -28,6 +28,7 @@ func create_character(character_id: String, maximum_health: int, maximum_mana: i
 		"unlocked_route_ids": [],
 		"potion_inventory": {"potion.small": 3, "potion.medium": 1, "potion.large": 0},
 		"potion_cooldown_until_tick": 0,
+		"progression_epoch": 0,
 		"progression_sequence": 0,
 		"health_recovery_remainder": 0.0,
 		"mana_recovery_remainder": 0.0,
@@ -43,6 +44,7 @@ func create_character(character_id: String, maximum_health: int, maximum_mana: i
 	state.current_hotspot_id = ""
 	state.current_world_band_id = ""
 	state.potion_cooldown_until_tick = 0
+	state.progression_epoch = int(state.get("progression_epoch", 0))
 	if str(state.get("current_hub", "")).is_empty():
 		state.current_hub = _map_by_id(str(state.current_map_id)).get("primary_hub", "")
 	if not state.has("unlocked_map_ids") or not (state.unlocked_map_ids is Array):
@@ -219,6 +221,7 @@ func durable_state(character_id: String) -> Dictionary:
 		"unlocked_map_ids": state.unlocked_map_ids.duplicate(),
 		"unlocked_route_ids": state.unlocked_route_ids.duplicate(),
 		"potion_inventory": state.potion_inventory.duplicate(true),
+		"progression_epoch": int(state.get("progression_epoch", 0)),
 		"progression_sequence": int(state.get("progression_sequence", 0))
 	}
 
