@@ -82,6 +82,12 @@ func travel(character_id: String, route_id: String) -> Dictionary:
 		return _rejected("route_requires_primary_hub")
 	if not state.unlocked_route_ids.has(route.id):
 		state.unlocked_route_ids.append(route.id)
+	state.current_map_id = route.destination_map_id
+	state.current_hub = route.destination_hub
+	state.current_world_band_id = ""
+	state.current_hotspot_id = ""
+	if not state.unlocked_map_ids.has(route.destination_map_id):
+		state.unlocked_map_ids.append(route.destination_map_id)
 	_touch(state)
 	return {"accepted": true, "journey_state": _public_state(state), "route_id": route.id, "route_unlocked": true, "destination_map_id": route.destination_map_id}
 
@@ -215,6 +221,18 @@ func durable_state(character_id: String) -> Dictionary:
 		"potion_inventory": state.potion_inventory.duplicate(true),
 		"progression_sequence": int(state.get("progression_sequence", 0))
 	}
+
+func reset_eligibility(character_id: String) -> Dictionary:
+	var state: Dictionary = characters.get(character_id, {})
+	var reset: Dictionary = definitions.get("reset", {})
+	if state.is_empty() or int(state.get("level", 0)) < int(reset.get("required_level", 0)) or str(state.get("current_map_id", "")) != str(reset.get("interaction_map_id", "")) or str(state.get("current_hub", "")) != str(reset.get("interaction_hub", "")) or not str(state.get("current_hotspot_id", "")).is_empty():
+		return _rejected("reset_ineligible")
+	return {"accepted": true}
+
+func apply_durable_reset(character_id: String, durable_state: Dictionary, maximum_health: int, maximum_mana: int) -> Dictionary:
+	if not characters.has(character_id):
+		return _rejected("character_unavailable")
+	return create_character(character_id, maximum_health, maximum_mana, durable_state)
 
 func _relevant_experience(state: Dictionary, hotspot: Dictionary) -> int:
 	var minimum_level := int(hotspot.minimum_level)

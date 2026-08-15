@@ -7,6 +7,7 @@ var failures := 0
 
 func _init() -> void:
 	_test_package_contains_readable_aurevia_routes()
+	_test_tenebris_has_a_level_relevant_reset_route()
 	_test_new_character_can_hunt_progress_recover_and_reach_tenebris()
 	quit(1 if failures > 0 else 0)
 
@@ -22,6 +23,17 @@ func _test_package_contains_readable_aurevia_routes() -> void:
 	_expect(aurevia.world_bands[0].hotspots.size() >= 2, "Hearthward Fields has two independently usable Hotspots")
 	_expect(aurevia.world_bands[0].hotspots[0].spawn_regions.size() >= 2 and aurevia.world_bands[0].hotspots[1].spawn_regions.size() >= 2 and aurevia.world_bands[0].hotspots[0].spawn_regions[0].id != aurevia.world_bands[0].hotspots[0].spawn_regions[1].id, "both early Hotspots have independent bounded Spawn Regions")
 	_expect(aurevia.routes[0].destination_map_id == "map.tenebris", "Aurevia exposes the Tenebris route")
+
+func _test_tenebris_has_a_level_relevant_reset_route() -> void:
+	var admission := ContentPackage.admit_from_file("res://content/packages/phase_0_combat.json", "phase_0.combat.v1")
+	_expect(admission.accepted, "the Tenebris route is admitted with the combat content")
+	if not admission.accepted:
+		return
+	var journey: Dictionary = admission.authoritative.package.definitions.journey
+	var tenebris: Dictionary = journey.maps.filter(func(map): return map.id == "map.tenebris")[0]
+	_expect(tenebris.primary_hub == "tenebris.primary_hub" and tenebris.world_bands.size() >= 6, "Tenebris provides its Primary Hub and level-relevant hunting bands through level 400")
+	_expect(int(tenebris.world_bands.back().minimum_level) >= 396, "the final Tenebris hunting band remains level-relevant at level 400")
+	_expect(journey.get("reset", {}).get("required_level") == 400 and journey.get("reset", {}).get("interaction_hub") == "tenebris.primary_hub", "the Tenebris Primary Hub exposes the level-400 Reset interaction")
 
 func _test_new_character_can_hunt_progress_recover_and_reach_tenebris() -> void:
 	var combat := AuthoritativeCombat.new()
@@ -72,7 +84,7 @@ func _test_new_character_can_hunt_progress_recover_and_reach_tenebris() -> void:
 	_expect(recovered.health > out_of_combat_damaged.health and recovered.mana > 0 and recovered.health - out_of_combat_damaged.health > in_combat_recovered.health - damaged.health, "accelerated Primary Hub recovery restores Health and Mana faster than combat recovery")
 	_expect(int(recovered.journey_state.level) >= 5, "same-tier grinding advances the character through relevant levels")
 	var route := combat.travel_route("journey.one", "route.tenebris_breach")
-	_expect(route.accepted and route.route_unlocked and route.journey_state.current_map_id == "map.aurevia" and route.journey_state.unlocked_route_ids.has("route.tenebris_breach"), "the leveled character unlocks the Tenebris route from Aurevia's Primary Hub")
+	_expect(route.accepted and route.route_unlocked and route.journey_state.current_map_id == "map.tenebris" and route.journey_state.current_hub == "tenebris.primary_hub" and route.journey_state.unlocked_route_ids.has("route.tenebris_breach"), "the leveled character travels from Aurevia's Primary Hub to Tenebris")
 
 func _clear_pack(combat: RefCounted, character_id: String, hotspot_id: String, pack_size: int) -> void:
 	combat.enter_hotspot(character_id, hotspot_id)

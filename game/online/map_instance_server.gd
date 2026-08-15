@@ -49,6 +49,7 @@ func start(instance: Dictionary, gateway: NakamaMapAuthorityGateway) -> void:
 	instance.content_package_digest = content_admission.digest
 	instance.class_catalog = content_admission.class_catalog
 	instance.equipment_catalog = content_admission.equipment_catalog
+	instance.reset_config = content_admission.reset_config
 	var registered: Dictionary = await authority_gateway.register_instance(instance)
 	if registered.get("accepted") != true:
 		started.emit(registered)
@@ -127,6 +128,9 @@ func _handle_client_message(peer_id: int, message: Dictionary) -> void:
 		return
 	if message.get("type") == "claim_mentor_offer":
 		_claim_mentor_offer(peer_id, str(message.get("offer_id", "")), str(message.get("operation_id", "")))
+		return
+	if message.get("type") == "confirm_reset":
+		_confirm_reset(peer_id, str(message.get("operation_id", "")))
 		return
 	if message.get("type") == "pickup_ground_drop":
 		_pickup_ground_drop(peer_id, str(message.get("operation_id", "")))
@@ -293,6 +297,41 @@ func _claim_mentor_offer(peer_id: int, offer_id: String, operation_id: String) -
 	combat.update_skill_book_records(character_id, after.get("skill_book_records", []))
 	journey_state_versions[character_id] = after.get("character_state_version", journey_state_versions.get(character_id, ""))
 	_send(peer_id, {"type": "mentor_offer_claimed", "skill_id": result.get("skill_id", ""), "skill_book_id": result.get("skill_book_id", ""), "mentor_offers": after.get("mentor_offers", []), "skill_book_records": after.get("skill_book_records", []), "character_state_version": after.get("character_state_version", "")})
+
+func _confirm_reset(peer_id: int, operation_id: String) -> void:
+	if not combat.peer_character_ids.has(peer_id) or operation_id.is_empty():
+		_send(peer_id, {"type": "reset_rejected", "reason": "reset_confirmation_required"})
+		return
+	var character_id: String = combat.peer_character_ids[peer_id]
+	var eligibility := combat.reset_eligibility(character_id)
+	if eligibility.get("accepted") != true:
+		_send(peer_id, {"type": "reset_rejected", "reason": eligibility.get("reason", "reset_ineligible")})
+		return
+	var expected_version: String = journey_state_versions.get(character_id, "")
+	if expected_version.is_empty():
+		expected_version = await _refresh_character_version(character_id)
+	if expected_version.is_empty():
+		_send(peer_id, {"type": "reset_rejected", "reason": "nakama_unavailable"})
+		return
+	var result: Dictionary = await authority_gateway.reset_character(character_id, operation_id, expected_version)
+	if result.get("accepted") != true:
+		if combat.authority_active and ["character_state_changed", "nakama_unavailable", "durable_receipt_unavailable"].has(str(result.get("reason", ""))):
+			await get_tree().create_timer(1.0).timeout
+			if combat.authority_active:
+				journey_state_versions[character_id] = await _refresh_character_version(character_id)
+				_confirm_reset(peer_id, operation_id)
+			return
+		_send(peer_id, {"type": "reset_rejected", "reason": result.get("reason", "reset_ineligible")})
+		return
+	var refreshed_version := await _refresh_character_version(character_id)
+	if refreshed_version.is_empty():
+		return
+	journey_state_versions[character_id] = refreshed_version
+	var applied := combat.apply_durable_reset(character_id, result.get("journey_state", {}), int(result.get("reset_count", 0)), int(result.get("permanent_starting_attribute_points", 0)))
+	if applied.get("accepted") != true:
+		_send(peer_id, {"type": "reset_rejected", "reason": applied.get("reason", "reset_ineligible")})
+		return
+	_send(peer_id, {"type": "reset_confirmed", "journey_state": applied.journey_state, "reset_count": applied.reset_count, "permanent_starting_attribute_points": applied.permanent_starting_attribute_points, "character_state_version": refreshed_version})
 
 func _queue_journey_checkpoint(character_id: String, journey_state: Dictionary) -> void:
 	if authority_gateway == null or not authority_gateway.has_method("record_journey_checkpoint") or journey_state.is_empty():
@@ -491,7 +530,8 @@ func _configure_combat() -> Dictionary:
 		"package_id": package.package_id,
 		"digest": admission.authoritative.digest,
 		"class_catalog": _class_catalog(package),
-		"equipment_catalog": package.definitions.equipment
+		"equipment_catalog": package.definitions.equipment,
+		"reset_config": package.definitions.journey.reset
 	}
 
 func _class_catalog(package: Dictionary) -> Array:

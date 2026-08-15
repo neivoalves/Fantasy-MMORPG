@@ -98,6 +98,17 @@ func claim_mentor_offer(character_id: String, offer_id: String, operation_id: St
 		"authority_generation": authority_generation
 	})
 
+func reset_character(character_id: String, operation_id: String, expected_character_version: String) -> Dictionary:
+	return await _authority_rpc({
+		"action": "reset_character",
+		"character_id": character_id,
+		"confirmed": true,
+		"operation_id": operation_id,
+		"expected_character_version": expected_character_version,
+		"instance_id": instance_id,
+		"authority_generation": authority_generation
+	})
+
 func record_journey_checkpoint(character_id: String, journey_state: Dictionary, operation_id: String, expected_character_version: String) -> Dictionary:
 	return await _authority_rpc({
 		"action": "record_journey_checkpoint",

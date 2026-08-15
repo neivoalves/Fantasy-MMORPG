@@ -11,6 +11,7 @@ signal input_rejected(reason: String)
 signal skill_book_awarded(skill_id: String, skill_book_id: String)
 signal skill_access_updated(learned_skill_ids: Array, available_skill_ids: Array, skill_book_records: Array)
 signal mentor_offers_updated(mentor_offers: Array)
+signal reset_confirmed(journey_state: Dictionary, reset_count: int, permanent_starting_attribute_points: int)
 signal journey_updated(journey_state: Dictionary, pack: Dictionary)
 signal journey_rejected(reason: String)
 signal pickup_collected(drop: Dictionary)
@@ -80,6 +81,9 @@ func request_skill_access_refresh() -> void:
 func claim_mentor_offer(offer_id: String) -> void:
 	if not offer_id.is_empty():
 		_send({"type": "claim_mentor_offer", "offer_id": offer_id, "operation_id": _next_operation_id("mentor-offer")})
+
+func confirm_reset() -> void:
+	_send({"type": "confirm_reset", "operation_id": _next_operation_id("reset")})
 
 func enter_hotspot(hotspot_id: String) -> void:
 	_send_journey_action("enter_hotspot", {"hotspot_id": hotspot_id})
@@ -190,6 +194,10 @@ func _handle_server_message(message: Dictionary) -> void:
 			character_state_version = message.get("character_state_version", character_state_version)
 			skill_book_awarded.emit(message.get("skill_id", ""), message.get("skill_book_id", ""))
 			mentor_offers_updated.emit(mentor_offers)
+		"reset_confirmed":
+			journey_state = message.get("journey_state", journey_state)
+			character_state_version = message.get("character_state_version", character_state_version)
+			reset_confirmed.emit(journey_state, int(message.get("reset_count", 0)), int(message.get("permanent_starting_attribute_points", 0)))
 		"skill_access_rejected":
 			input_rejected.emit(message.get("reason", "skill_access_unavailable"))
 		"journey_updated":
@@ -206,7 +214,7 @@ func _handle_server_message(message: Dictionary) -> void:
 			equipment = message.get("equipment", equipment)
 			character_state_version = message.get("character_state_version", character_state_version)
 			equipment_updated.emit(equipment)
-		"pickup_rejected", "equipment_rejected", "mentor_offer_rejected":
+		"pickup_rejected", "equipment_rejected", "mentor_offer_rejected", "reset_rejected":
 			input_rejected.emit(message.get("reason", "pickup_unavailable"))
 		"snapshot":
 			_receive_snapshot(message.snapshot)

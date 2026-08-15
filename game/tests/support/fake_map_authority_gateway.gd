@@ -26,6 +26,9 @@ func record_skill_access_attempt(_character_id: String, _skill_id: String, _sour
 func claim_mentor_offer(_character_id: String, _offer_id: String, _operation_id: String, _expected_character_version: String) -> Dictionary:
 	return {"accepted": false, "reason": "mentor_offer_unavailable"}
 
+func reset_character(_character_id: String, _operation_id: String, _expected_character_version: String) -> Dictionary:
+	return {"accepted": false, "reason": "reset_ineligible"}
+
 func refresh_character_state(_character_id: String) -> Dictionary:
 	return {"accepted": true, "character_state_version": "refreshed-version"}
 

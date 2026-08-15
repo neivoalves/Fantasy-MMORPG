@@ -20,6 +20,7 @@ var selected_active_skill_index := -1
 var pending_skill_books: Array = []
 var mentor_offers: Array = []
 var learning_skill_book_id := ""
+var reset_confirmation_pending := false
 
 func _ready() -> void:
 	var admission = ContentPackageLoader.admit_from_file(CONTENT_PACKAGE_PATH, RUNTIME_SIMULATION_COMPATIBILITY)
@@ -72,6 +73,7 @@ func _connect_to_map_instance(response: Dictionary) -> void:
 	online_map_client.skill_book_awarded.connect(_on_skill_book_awarded)
 	online_map_client.skill_access_updated.connect(_on_skill_access_updated)
 	online_map_client.mentor_offers_updated.connect(_on_mentor_offers_updated)
+	online_map_client.reset_confirmed.connect(_on_reset_confirmed)
 	online_map_client.journey_updated.connect(_on_journey_updated)
 	online_map_client.journey_rejected.connect(func(reason): hud.show_status("Journey action rejected: %s." % reason))
 	online_map_client.admission_rejected.connect(func(reason): hud.show_status("Map Admission rejected: %s." % reason))
@@ -99,6 +101,11 @@ func _on_mentor_offers_updated(offers: Array) -> void:
 	mentor_offers = offers.duplicate(true)
 	if not mentor_offers.is_empty():
 		hud.show_status("Mentor Offer available for %s. Press M to claim its Skill Book." % mentor_offers[0].get("skill_id", "a Skill"))
+
+func _on_reset_confirmed(journey_state: Dictionary, reset_count: int, permanent_starting_attribute_points: int) -> void:
+	reset_confirmation_pending = false
+	_show_journey_status(journey_state)
+	hud.show_status("Reset %d acknowledged. Level 1 restored; %d permanent starting attribute points retained." % [reset_count, permanent_starting_attribute_points])
 
 func _on_journey_updated(journey_state: Dictionary, pack: Dictionary) -> void:
 	_show_journey_status(journey_state)
@@ -148,6 +155,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		online_map_client.claim_mentor_offer(str(mentor_offers[0].get("offer_id", "")))
 		hud.show_status("Claiming Mentor Offer for %s..." % mentor_offers[0].get("skill_id", "a Skill"))
+		return
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_O:
+		reset_confirmation_pending = true
+		hud.show_status("Reset requires level 400 at the Tenebris Primary Hub. Press Y to confirm.")
+		return
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_Y and reset_confirmation_pending:
+		online_map_client.confirm_reset()
+		hud.show_status("Confirming Reset with the Map Host...")
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F1:
 		online_map_client.enter_hotspot("hotspot.windgrass_meadow")

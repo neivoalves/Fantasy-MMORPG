@@ -1,5 +1,5 @@
 {
-  "package_id": "package.phase_0.combat.v4",
+  "package_id": "package.phase_0.combat.v5",
   "schema_version": "content.schema.v2",
   "compatibility_manifest": { "protocol": "gameplay.protocol.v1", "interface": "combat.interface.v1", "schema": "content.schema.v2", "simulation": "phase_0.combat.v1", "server_content": "server_content.v1", "display": "phase_0.display.v1" },
   "classes": [
@@ -44,6 +44,7 @@
     "starting_gold": 120,
     "starting_health": 100,
     "starting_mana": 100,
+    "reset": { "required_level": 400, "interaction_map_id": "map.tenebris", "interaction_hub": "tenebris.primary_hub", "restart_map_id": "map.aurevia", "permanent_starting_attribute_points": 5 },
     "maps": [
       {
         "id": "map.aurevia",
@@ -82,6 +83,26 @@
           { "id": "band.collapsed_defenses", "display_name": "Collapsed Defenses", "minimum_level": 5, "hotspots": [
             { "id": "hotspot.gilded_gate", "display_name": "Gilded Gate", "kind": "Confined Hotspot", "minimum_level": 5, "pack_size": 8, "monster_id": "monster.emberling", "experience": 90, "gold": 22, "spawn_regions": [{ "id": "spawn.gate.north", "origin": [720, 520], "radius": 60 }, { "id": "spawn.gate.south", "origin": [900, 520], "radius": 60 }] },
             { "id": "hotspot.drowned_court", "display_name": "Drowned Court", "kind": "Open Hotspot", "minimum_level": 6, "pack_size": 9, "monster_id": "monster.emberling", "experience": 105, "gold": 25, "spawn_regions": [{ "id": "spawn.court.west", "origin": [720, 650], "radius": 76 }, { "id": "spawn.court.east", "origin": [900, 650], "radius": 76 }] }
+          ] },
+          { "id": "band.forsaken_sanctum", "display_name": "Forsaken Sanctum", "minimum_level": 50, "hotspots": [
+            { "id": "hotspot.shattered_nave", "display_name": "Shattered Nave", "kind": "Confined Hotspot", "minimum_level": 50, "pack_size": 10, "monster_id": "monster.emberling", "experience": 1850, "gold": 45, "spawn_regions": [{ "id": "spawn.nave.north", "origin": [720, 520], "radius": 60 }, { "id": "spawn.nave.south", "origin": [900, 520], "radius": 60 }] },
+            { "id": "hotspot.vesper_crypt", "display_name": "Vesper Crypt", "kind": "Open Hotspot", "minimum_level": 54, "pack_size": 10, "monster_id": "monster.emberling", "experience": 2020, "gold": 48, "spawn_regions": [{ "id": "spawn.crypt.west", "origin": [720, 650], "radius": 76 }, { "id": "spawn.crypt.east", "origin": [900, 650], "radius": 76 }] }
+          ] },
+          { "id": "band.outer_wastes", "display_name": "Outer Wastes", "minimum_level": 150, "hotspots": [
+            { "id": "hotspot.blackglass_flats", "display_name": "Blackglass Flats", "kind": "Open Hotspot", "minimum_level": 150, "pack_size": 11, "monster_id": "monster.emberling", "experience": 5850, "gold": 90, "spawn_regions": [{ "id": "spawn.flats.north", "origin": [720, 520], "radius": 76 }, { "id": "spawn.flats.south", "origin": [900, 520], "radius": 76 }] },
+            { "id": "hotspot.ashwind_ravine", "display_name": "Ashwind Ravine", "kind": "Confined Hotspot", "minimum_level": 154, "pack_size": 11, "monster_id": "monster.emberling", "experience": 6020, "gold": 94, "spawn_regions": [{ "id": "spawn.ravine.west", "origin": [720, 650], "radius": 60 }, { "id": "spawn.ravine.east", "origin": [900, 650], "radius": 60 }] }
+          ] },
+          { "id": "band.scorched_ruins", "display_name": "Scorched Ruins", "minimum_level": 250, "hotspots": [
+            { "id": "hotspot.resonant_causeway", "display_name": "Resonant Causeway", "kind": "Open Hotspot", "minimum_level": 250, "pack_size": 12, "monster_id": "monster.emberling", "experience": 9850, "gold": 140, "spawn_regions": [{ "id": "spawn.causeway.north", "origin": [720, 520], "radius": 76 }, { "id": "spawn.causeway.south", "origin": [900, 520], "radius": 76 }] },
+            { "id": "hotspot.cinder_archive", "display_name": "Cinder Archive", "kind": "Confined Hotspot", "minimum_level": 254, "pack_size": 12, "monster_id": "monster.emberling", "experience": 10020, "gold": 145, "spawn_regions": [{ "id": "spawn.archive.west", "origin": [720, 650], "radius": 60 }, { "id": "spawn.archive.east", "origin": [900, 650], "radius": 60 }] }
+          ] },
+          { "id": "band.infernal_furnace", "display_name": "Infernal Furnace", "minimum_level": 350, "hotspots": [
+            { "id": "hotspot.slag_conduits", "display_name": "Slag Conduits", "kind": "Confined Hotspot", "minimum_level": 350, "pack_size": 13, "monster_id": "monster.emberling", "experience": 13850, "gold": 190, "spawn_regions": [{ "id": "spawn.conduits.north", "origin": [720, 520], "radius": 60 }, { "id": "spawn.conduits.south", "origin": [900, 520], "radius": 60 }] },
+            { "id": "hotspot.furnace_spillway", "display_name": "Furnace Spillway", "kind": "Open Hotspot", "minimum_level": 354, "pack_size": 13, "monster_id": "monster.emberling", "experience": 14020, "gold": 196, "spawn_regions": [{ "id": "spawn.spillway.west", "origin": [720, 650], "radius": 76 }, { "id": "spawn.spillway.east", "origin": [900, 650], "radius": 76 }] }
+          ] },
+          { "id": "band.abyssal_core", "display_name": "Abyssal Core", "minimum_level": 396, "hotspots": [
+            { "id": "hotspot.voidforge_ring", "display_name": "Voidforge Ring", "kind": "Confined Hotspot", "minimum_level": 396, "pack_size": 14, "monster_id": "monster.emberling", "experience": 15650, "gold": 230, "spawn_regions": [{ "id": "spawn.voidforge.north", "origin": [720, 520], "radius": 60 }, { "id": "spawn.voidforge.south", "origin": [900, 520], "radius": 60 }] },
+            { "id": "hotspot.heart_of_ash", "display_name": "Heart of Ash", "kind": "Open Hotspot", "minimum_level": 400, "pack_size": 14, "monster_id": "monster.emberling", "experience": 15820, "gold": 238, "spawn_regions": [{ "id": "spawn.heart.west", "origin": [720, 650], "radius": 76 }, { "id": "spawn.heart.east", "origin": [900, 650], "radius": 76 }] }
           ] }
         ],
         "routes": []

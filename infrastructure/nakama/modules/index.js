@@ -81,6 +81,8 @@ function mapAuthorityRpc(ctx, logger, nk, payload) {
       return recordSkillAccessAttempt(nk, request);
     case "claim_mentor_offer":
       return claimMentorOffer(nk, request);
+    case "reset_character":
+      return resetCharacter(nk, request);
     case "record_journey_checkpoint":
       return recordJourneyCheckpoint(nk, request);
     case "record_ground_drop_pickup":
@@ -501,7 +503,7 @@ function requestReattachmentOrRecovery(ctx, nk, request) {
 }
 
 function registerMapInstance(ctx, nk, request) {
-  if (typeof request.instance_id !== "string" || typeof request.map_id !== "string" || typeof request.primary_hub !== "string" || typeof request.gameplay_endpoint !== "string" || typeof request.content_package_id !== "string" || typeof request.content_package_digest !== "string" || !/^[a-f0-9]{64}$/.test(request.content_package_digest) || typeof request.authority_generation !== "number" || request.authority_generation < 1 || !validCompatibility(request.compatibility) || !validClassCatalog(request.class_catalog) || !matchesActiveContentPackage(ctx, nk, request)) {
+  if (typeof request.instance_id !== "string" || typeof request.map_id !== "string" || typeof request.primary_hub !== "string" || typeof request.gameplay_endpoint !== "string" || typeof request.content_package_id !== "string" || typeof request.content_package_digest !== "string" || !/^[a-f0-9]{64}$/.test(request.content_package_digest) || typeof request.authority_generation !== "number" || request.authority_generation < 1 || !validCompatibility(request.compatibility) || !validClassCatalog(request.class_catalog) || !validResetConfig(request.reset_config) || !matchesActiveContentPackage(ctx, nk, request)) {
     return rejected("instance_invalid");
   }
   var instanceRecords = nk.storageRead([serverKey("map_instances", request.instance_id)]);
@@ -518,6 +520,7 @@ function registerMapInstance(ctx, nk, request) {
     content_package_digest: request.content_package_digest,
     class_catalog: request.class_catalog,
     equipment_catalog: request.equipment_catalog || [],
+    reset_config: request.reset_config,
     authority_generation: request.authority_generation,
     compatibility: request.compatibility,
     lifecycle: "Available",
@@ -892,6 +895,54 @@ function claimMentorOffer(nk, request) {
   var result = accepted({ character_id: character.character_id, skill_id: offer.skill_id, skill_book_id: bookId, mentor_offers: character.mentor_offers });
   try {
     nk.storageWrite([userWrite("characters", character.character_id, sessions[0].value.account_id, character, records[0].version), serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "claim_mentor_offer", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")]);
+  } catch (error) {
+    return rejected("durable_receipt_unavailable");
+  }
+  return result;
+}
+
+function resetCharacter(nk, request) {
+  if (!validOperationRequest(request) || typeof request.character_id !== "string" || typeof request.expected_character_version !== "string" || request.confirmed !== true) {
+    return rejected("reset_confirmation_required");
+  }
+  var prior = readOperationReceipt(nk, request.operation_id);
+  if (prior !== null) {
+    return prior.command === "reset_character" ? JSON.stringify(prior.result) : rejected("durable_operation_conflict");
+  }
+  var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
+  if (sessions.length !== 1 || sessions[0].value.state !== "Admitted" || sessions[0].value.live_admission === undefined || sessions[0].value.live_admission.instance_id !== request.instance_id || sessions[0].value.live_admission.authority_generation !== request.authority_generation) {
+    return rejected("gameplay_session_unavailable");
+  }
+  var instanceRecord = readMapInstanceRecord(nk, request.instance_id);
+  var records = nk.storageRead([{ collection: "characters", key: request.character_id, userId: sessions[0].value.account_id }]);
+  if (instanceRecord === null || records.length !== 1 || records[0].version !== request.expected_character_version) {
+    return rejected(records.length === 1 ? "character_state_changed" : "character_unavailable");
+  }
+  var resetConfig = instanceRecord.value.reset_config;
+  var journeyState = normalizeJourneyCheckpoint(records[0].value.journey_state);
+  if (!validResetConfig(resetConfig) || journeyState === null || journeyState.level < resetConfig.required_level || journeyState.current_map_id !== resetConfig.interaction_map_id) {
+    return rejected("reset_ineligible");
+  }
+  var character = ensureCharacterEquipmentState(ensureCharacterSkillState(instanceRecord.value.class_catalog, records[0].value));
+  character.journey_state = {
+    character_id: character.character_id,
+    level: 1,
+    experience: 0,
+    gold: journeyState.gold,
+    current_map_id: resetConfig.restart_map_id,
+    unlocked_map_ids: journeyState.unlocked_map_ids.slice(),
+    unlocked_route_ids: journeyState.unlocked_route_ids.slice(),
+    potion_inventory: journeyState.potion_inventory,
+    progression_sequence: journeyState.progression_sequence + 1
+  };
+  if (character.journey_state.unlocked_map_ids.indexOf(resetConfig.restart_map_id) === -1) {
+    character.journey_state.unlocked_map_ids.push(resetConfig.restart_map_id);
+  }
+  character.reset_count = Number(character.reset_count || 0) + 1;
+  character.permanent_starting_attribute_points = Number(character.permanent_starting_attribute_points || 0) + resetConfig.permanent_starting_attribute_points;
+  var result = accepted({ character_id: character.character_id, reset_count: character.reset_count, permanent_starting_attribute_points: character.permanent_starting_attribute_points, journey_state: character.journey_state, learned_skill_ids: character.learned_skill_ids, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids });
+  try {
+    nk.storageWrite([userWrite("characters", character.character_id, sessions[0].value.account_id, character, records[0].version), serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "reset_character", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")]);
   } catch (error) {
     return rejected("durable_receipt_unavailable");
   }
@@ -1316,6 +1367,8 @@ function admissionResult(session, ticket, character, characterVersion) {
     available_skill_ids: characterAvailableSkills(character),
     skill_book_records: character.skill_book_records || [],
     mentor_offers: character.mentor_offers || [],
+    reset_count: character.reset_count || 0,
+    permanent_starting_attribute_points: character.permanent_starting_attribute_points || 0,
     equipment_inventory: character.equipment_inventory || [],
     equipped_item_ids: character.equipped_item_ids || {},
     journey_state: character.journey_state || {},
@@ -1500,6 +1553,10 @@ function validSkillBookSources(entry) {
     sourceIds[source.skill_id] = true;
   }
   return true;
+}
+
+function validResetConfig(config) {
+  return config !== null && typeof config === "object" && typeof config.required_level === "number" && config.required_level === 400 && typeof config.interaction_map_id === "string" && typeof config.interaction_hub === "string" && typeof config.restart_map_id === "string" && typeof config.permanent_starting_attribute_points === "number" && config.permanent_starting_attribute_points > 0;
 }
 
 function skillBookSource(entry, skillId) {

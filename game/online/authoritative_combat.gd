@@ -123,6 +123,7 @@ func admit(admission: Dictionary, peer_id: int, spawn_position := Vector2(300.0,
 		"damage_bonus": float(build_path.get("damage_bonus", 0)), "basic_attack_cooldown_multiplier": float(build_path.get("basic_attack_cooldown_multiplier", 1)),
 		"available_skill_ids": available_skill_ids.duplicate(), "learned_skill_ids": learned_skill_ids.duplicate(),
 		"skill_book_records": admission.get("skill_book_records", []).duplicate(true),
+		"reset_count": int(admission.get("reset_count", 0)), "permanent_starting_attribute_points": int(admission.get("permanent_starting_attribute_points", 0)),
 		"equipment_inventory": equipment.inventory, "equipped_item_ids": equipment.equipped_item_ids, "equipment_damage_bonus": equipment.damage_bonus,
 		"input": Vector2.ZERO, "last_sequence": -1, "next_action_request_tick": 0,
 		"cooldowns": {}, "basic_attack_target_id": "", "dead_until_tick": 0,
@@ -153,6 +154,21 @@ func update_skill_book_records(character_id: String, records: Array) -> Dictiona
 		return _rejected("character_unavailable")
 	characters[character_id].skill_book_records = records.duplicate(true)
 	return {"accepted": true, "skill_book_records": characters[character_id].skill_book_records}
+
+func reset_eligibility(character_id: String) -> Dictionary:
+	return journey.reset_eligibility(character_id)
+
+func apply_durable_reset(character_id: String, durable_state: Dictionary, reset_count: int, permanent_starting_attribute_points: int) -> Dictionary:
+	if not characters.has(character_id):
+		return _rejected("character_unavailable")
+	var character: Dictionary = characters[character_id]
+	var restored := journey.apply_durable_reset(character_id, durable_state, int(character.maximum_health), int(character.maximum_mana))
+	if restored.get("accepted") == false:
+		return restored
+	_sync_journey_state(character, restored)
+	character.reset_count = reset_count
+	character.permanent_starting_attribute_points = permanent_starting_attribute_points
+	return {"accepted": true, "journey_state": character.journey_state.duplicate(true), "reset_count": reset_count, "permanent_starting_attribute_points": permanent_starting_attribute_points}
 
 func update_equipment_state(character_id: String, inventory: Array, equipped_item_ids: Dictionary) -> Dictionary:
 	if not characters.has(character_id):

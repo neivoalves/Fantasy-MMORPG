@@ -186,8 +186,8 @@ static func _validate(document: Dictionary, runtime_simulation: String) -> Strin
 	return ""
 
 static func _validate_journey(journey: Variant, monster_ids: Dictionary) -> String:
-	if not (journey is Dictionary) or not journey.has_all(["experience_curve", "maps", "potions"]):
-		return "Journey content requires an experience curve, Maps, and potion tiers."
+	if not (journey is Dictionary) or not journey.has_all(["experience_curve", "maps", "potions", "reset"]):
+		return "Journey content requires an experience curve, Maps, potion tiers, and Reset rules."
 	var curve: Dictionary = journey.experience_curve
 	if not curve.has_all(["base", "per_level", "maximum_level"]) or not _is_positive_number(curve.base) or not _is_positive_number(curve.per_level) or int(curve.maximum_level) < 1:
 		return "Journey experience curve is invalid."
@@ -228,6 +228,16 @@ static func _validate_journey(journey: Variant, monster_ids: Dictionary) -> Stri
 					break
 			if destination_map.get("primary_hub", "") != route.destination_hub:
 				return "Journey route destination hub does not match its destination Map: %s." % route.id
+	var reset: Dictionary = journey.reset
+	if not reset.has_all(["required_level", "interaction_map_id", "interaction_hub", "restart_map_id", "permanent_starting_attribute_points"]) or int(reset.required_level) != int(curve.maximum_level) or not _is_positive_number(reset.permanent_starting_attribute_points) or not journey_map_ids.has(reset.interaction_map_id) or not journey_map_ids.has(reset.restart_map_id):
+		return "Journey Reset requires the maximum Level, a restart Map, and permanent starting attribute points."
+	var reset_hub_exists := false
+	for map_definition in journey.maps:
+		if map_definition.get("id", "") == reset.interaction_map_id and map_definition.get("primary_hub", "") == reset.interaction_hub:
+			reset_hub_exists = true
+			break
+	if not reset_hub_exists:
+		return "Journey Reset interaction hub must belong to a Journey Map."
 	var potion_tiers := {}
 	for potion in journey.potions:
 		if not (potion is Dictionary) or not potion.has_all(["id", "display_name", "tier", "gold_cost", "health_restore", "mana_restore", "cooldown_seconds"]) or int(potion.tier) < 1 or int(potion.tier) > 3 or not _is_positive_number(potion.gold_cost) or not _is_positive_number(potion.health_restore) or not _is_positive_number(potion.mana_restore) or not _is_positive_number(potion.cooldown_seconds):
