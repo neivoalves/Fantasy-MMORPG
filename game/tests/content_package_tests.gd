@@ -18,6 +18,7 @@ func _init() -> void:
 	_test_rejects_an_invalid_class_skill_contract()
 	_test_rejects_skill_access_without_ordinary_or_boss_coverage()
 	_test_rejects_reset_without_the_level_400_tenebris_interaction()
+	_test_rejects_cinerath_without_its_first_reset_route()
 	_test_rejects_an_incompatible_runtime()
 	quit(1 if failures > 0 else 0)
 
@@ -102,6 +103,17 @@ func _test_rejects_reset_without_the_level_400_tenebris_interaction() -> void:
 	package.journey.reset.required_level = 399
 	var result = ContentPackage.admit_document(package, "phase_0.combat.v1")
 	_expect(not result.accepted, "a Reset interaction must use the content package's level-400 maximum")
+
+func _test_rejects_cinerath_without_its_first_reset_route() -> void:
+	var package = _valid_document()
+	var cinerath: Dictionary = package.journey.maps.filter(func(map): return map.id == "map.cinerath")[0]
+	cinerath.monster_families.pop_back()
+	var result = ContentPackage.admit_document(package, "phase_0.combat.v1")
+	_expect(not result.accepted, "Cinerath requires both of its Monster Families")
+	package = _valid_document()
+	package.journey.maps[0].routes.filter(func(route): return route.id == "route.cinerath_ashway")[0].required_reset_count = 0
+	result = ContentPackage.admit_document(package, "phase_0.combat.v1")
+	_expect(not result.accepted, "Cinerath requires the first approved Reset route")
 
 func _test_rejects_an_incompatible_runtime() -> void:
 	var result = ContentPackage.admit_document(_valid_document(), "phase_0.combat.v2")

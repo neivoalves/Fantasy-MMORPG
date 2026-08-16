@@ -939,6 +939,9 @@ function resetCharacter(nk, request) {
   if (character.journey_state.unlocked_map_ids.indexOf(resetConfig.restart_map_id) === -1) {
     character.journey_state.unlocked_map_ids.push(resetConfig.restart_map_id);
   }
+  if (character.journey_state.unlocked_map_ids.indexOf(resetConfig.first_reset_unlock_map_id) === -1) {
+    character.journey_state.unlocked_map_ids.push(resetConfig.first_reset_unlock_map_id);
+  }
   character.reset_count = Number(character.reset_count || 0) + 1;
   character.permanent_starting_attribute_points = Number(character.permanent_starting_attribute_points || 0) + resetConfig.permanent_starting_attribute_points;
   var result = accepted({ character_id: character.character_id, reset_count: character.reset_count, permanent_starting_attribute_points: character.permanent_starting_attribute_points, journey_state: character.journey_state, learned_skill_ids: character.learned_skill_ids, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids });
@@ -1559,7 +1562,7 @@ function validSkillBookSources(entry) {
 }
 
 function validResetConfig(config) {
-  return config !== null && typeof config === "object" && typeof config.required_level === "number" && config.required_level === 400 && typeof config.interaction_map_id === "string" && typeof config.interaction_hub === "string" && typeof config.restart_map_id === "string" && typeof config.permanent_starting_attribute_points === "number" && config.permanent_starting_attribute_points > 0;
+  return config !== null && typeof config === "object" && typeof config.required_level === "number" && config.required_level === 400 && typeof config.interaction_map_id === "string" && typeof config.interaction_hub === "string" && typeof config.restart_map_id === "string" && typeof config.first_reset_unlock_map_id === "string" && config.first_reset_unlock_map_id.length > 0 && typeof config.permanent_starting_attribute_points === "number" && config.permanent_starting_attribute_points > 0;
 }
 
 function skillBookSource(entry, skillId) {

@@ -10,6 +10,7 @@ func _init() -> void:
 	_test_tenebris_has_a_level_relevant_reset_route()
 	_test_new_character_can_hunt_progress_recover_and_reach_tenebris()
 	_test_reset_rebuilds_level_one_live_resources()
+	_test_cinerath_requires_a_reset_and_supports_the_reset_twenty_route()
 	quit(1 if failures > 0 else 0)
 
 func _test_package_contains_readable_aurevia_routes() -> void:
@@ -106,6 +107,39 @@ func _test_reset_rebuilds_level_one_live_resources() -> void:
 	var state: Dictionary = combat.character_state("reset.live")
 	_expect(reset.accepted and state.maximum_health == 100 and state.health == 100 and state.maximum_mana == 160 and state.mana == 160, "a Reset immediately restores the class's level-one Health and Mana baselines")
 	_expect(character.cooldowns.is_empty() and character.barrier_contributions.is_empty() and character.effects.is_empty(), "a Reset clears transient combat state")
+
+func _test_cinerath_requires_a_reset_and_supports_the_reset_twenty_route() -> void:
+	var admission := ContentPackage.admit_from_file("res://content/packages/phase_0_combat.json", "phase_0.combat.v1")
+	_expect(admission.accepted, "the Cinerath route is admitted with the combat content")
+	if not admission.accepted:
+		return
+	var journey: Dictionary = admission.authoritative.package.definitions.journey
+	var cinerath_matches: Array = journey.maps.filter(func(map): return map.id == "map.cinerath")
+	_expect(cinerath_matches.size() == 1, "Cinerath is an authored Journey Map")
+	if cinerath_matches.is_empty():
+		return
+	var cinerath: Dictionary = cinerath_matches[0]
+	_expect(cinerath.monster_families.map(func(family): return family.id) == ["family.ignari", "family.malefari"] and cinerath.world_bands.size() == 4, "Cinerath provides its two Monster Families across four Reset-range World Bands")
+	_expect(cinerath.world_bands.all(func(band): return band.hotspots.filter(func(hotspot): return hotspot.kind != "Boss Encounter").size() >= 2) and cinerath.world_bands.all(func(band): return band.hotspots.any(func(hotspot): return hotspot.kind == "Boss Encounter")), "every Cinerath World Band has alternative dense Hotspots and an optional public Boss")
+	var combat := AuthoritativeCombat.new()
+	combat.configure_class_kits({"authority_generation": 9})
+	var admitted := combat.admit({"character_id": "cinerath.route", "character_class": "class.mage", "build_path": "build.mage.destruction", "authority_generation": 9}, 9)
+	_expect(admitted.accepted, "a Cinerath route test character is admitted")
+	if not admitted.accepted:
+		return
+	_expect(combat.travel_route("cinerath.route", "route.cinerath_ashway").get("reason", "") == "route_reset_required", "Cinerath cannot be entered before the first approved Reset")
+	combat.characters["cinerath.route"].reset_count = 1
+	var cinerath_route := combat.travel_route("cinerath.route", "route.cinerath_ashway")
+	_expect(cinerath_route.accepted and cinerath_route.journey_state.current_map_id == "map.cinerath" and cinerath_route.journey_state.unlocked_map_ids.has("map.cinerath"), "the first approved Reset unlocks Cinerath at its Primary Hub")
+	var first_band := combat.enter_hotspot("cinerath.route", "hotspot.blackglass_flats")
+	_expect(first_band.accepted and first_band.pack.get("monster_family_id", "") == "family.ignari", "Cinerath begins with a family-derived dense Hotspot")
+	_expect(combat.monster_state("monster.1").maximum_health == 220, "Cinerath's Outer Wastes starts with a stronger Monster Family")
+	combat.return_to_hub("cinerath.route")
+	var optional_boss := combat.enter_hotspot("cinerath.route", "hotspot.ravakar_ashmaw")
+	_expect(optional_boss.accepted and combat.monster_state("monster.1").maximum_health == 640, "an optional public Boss carries its source Family's stronger signature")
+	combat.return_to_hub("cinerath.route")
+	var abyssal_band := combat.enter_hotspot("cinerath.route", "hotspot.voidforge_ring")
+	_expect(abyssal_band.accepted and combat.monster_state("monster.1").maximum_health == 1_100, "Cinerath's deepest World Band remains reachable without an internal gate but escalates naturally in strength")
 
 func _clear_pack(combat: RefCounted, character_id: String, hotspot_id: String, pack_size: int) -> void:
 	combat.enter_hotspot(character_id, hotspot_id)

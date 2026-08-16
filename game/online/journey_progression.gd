@@ -71,7 +71,7 @@ func enter_hotspot(character_id: String, hotspot_id: String) -> Dictionary:
 	_touch(state)
 	return {"accepted": true, "journey_state": _public_state(state), "pack": hotspot.duplicate(true)}
 
-func travel(character_id: String, route_id: String) -> Dictionary:
+func travel(character_id: String, route_id: String, reset_count := 0) -> Dictionary:
 	var state: Dictionary = characters.get(character_id, {})
 	if state.is_empty():
 		return _rejected("character_unavailable")
@@ -80,6 +80,8 @@ func travel(character_id: String, route_id: String) -> Dictionary:
 		return _rejected("route_unavailable")
 	if int(state.level) < int(route.required_level):
 		return _rejected("route_level_required")
+	if int(reset_count) < int(route.get("required_reset_count", 0)):
+		return _rejected("route_reset_required")
 	if not str(state.get("current_hotspot_id", "")).is_empty():
 		return _rejected("route_requires_primary_hub")
 	if not state.unlocked_route_ids.has(route.id):

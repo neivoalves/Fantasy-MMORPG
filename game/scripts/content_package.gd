@@ -172,8 +172,8 @@ static func _validate(document: Dictionary, runtime_simulation: String) -> Strin
 		if skill_definition.targeting == "ground" and (not _has_fields(skill_definition, ["cast_seconds", "radius"]) or not _is_positive_number(skill_definition.cast_seconds) or not _is_positive_number(skill_definition.radius)):
 			return "Ground-targeted Skill requires positive cast_seconds and radius: %s." % skill_definition.id
 	for monster_definition in document.monsters:
-		if not _has_fields(monster_definition, ["maximum_health"]) or not _is_positive_number(monster_definition.maximum_health):
-			return "Every monster requires positive maximum_health."
+		if not _has_fields(monster_definition, ["maximum_health", "damage"]) or not _is_positive_number(monster_definition.maximum_health) or not _is_positive_number(monster_definition.damage):
+			return "Every monster requires positive Health and damage."
 	for equipment_definition in document.equipment:
 		if not _has_fields(equipment_definition, ["class_id", "slot", "damage_bonus"]) or not identities_by_group["classes"].has(equipment_definition.class_id) or equipment_definition.slot != "weapon" or not _is_positive_number(equipment_definition.damage_bonus):
 			return "Every basic equipment definition requires a class-scoped weapon benefit."
@@ -203,6 +203,15 @@ static func _validate_journey(journey: Variant, monster_ids: Dictionary) -> Stri
 			return "Journey Map definitions require a hub, World Bands, and routes."
 		if not _is_definition_id(map_definition.id) or not (map_definition.primary_hub is String) or map_definition.primary_hub.is_empty() or not (map_definition.world_bands is Array) or map_definition.world_bands.is_empty() or not (map_definition.routes is Array):
 			return "Journey Map definition is invalid: %s." % map_definition.get("id", "unknown")
+		var monster_family_ids := {}
+		var monster_families: Array = map_definition.get("monster_families", [])
+		if not monster_families.is_empty():
+			if monster_families.size() != 2:
+				return "A Journey Map with Monster Families requires exactly two core families."
+			for family in monster_families:
+				if not (family is Dictionary) or not family.has_all(["id", "display_name"]) or not _is_definition_id(family.id) or monster_family_ids.has(family.id):
+					return "Journey Monster Families require stable unique identities."
+				monster_family_ids[family.id] = true
 		for band in map_definition.world_bands:
 			if not (band is Dictionary) or not band.has_all(["id", "display_name", "minimum_level", "hotspots"]) or not _is_positive_number(band.minimum_level) or not (band.hotspots is Array) or band.hotspots.size() < 2:
 				return "Every World Band requires at least two Hotspots."
@@ -211,14 +220,16 @@ static func _validate_journey(journey: Variant, monster_ids: Dictionary) -> Stri
 					return "Every Hotspot requires its route and dense-pack fields."
 				if not _is_definition_id(hotspot.id) or hotspot.kind not in ["Open Hotspot", "Confined Hotspot", "Boss Encounter"] or not _is_positive_number(hotspot.minimum_level) or not _is_positive_number(hotspot.pack_size) or not monster_ids.has(hotspot.monster_id) or not _is_positive_number(hotspot.experience) or not _is_positive_number(hotspot.gold) or not (hotspot.spawn_regions is Array) or hotspot.spawn_regions.size() < 2:
 					return "Hotspot definition is invalid: %s." % hotspot.get("id", "unknown")
+				if not monster_family_ids.is_empty() and (not hotspot.has("monster_family_id") or not monster_family_ids.has(hotspot.monster_family_id)):
+					return "Journey Hotspots must use one of their Map's Monster Families."
 				var region_ids := {}
 				for region in hotspot.spawn_regions:
 					if not (region is Dictionary) or not region.has_all(["id", "origin", "radius"]) or not _is_definition_id(region.id) or region_ids.has(region.id) or not (region.origin is Array) or region.origin.size() != 2 or not _is_number(region.origin[0]) or not _is_number(region.origin[1]) or not _is_positive_number(region.radius):
 						return "Every Hotspot requires two bounded Spawn Regions with unique identities."
 					region_ids[region.id] = true
 		for route in map_definition.routes:
-			if not (route is Dictionary) or not route.has_all(["id", "display_name", "destination_map_id", "destination_hub", "required_level"]) or not _is_definition_id(route.id) or not _is_positive_number(route.required_level):
-				return "Journey routes require a destination and level gate."
+			if not (route is Dictionary) or not route.has_all(["id", "display_name", "destination_map_id", "destination_hub", "required_level", "required_reset_count"]) or not _is_definition_id(route.id) or not _is_positive_number(route.required_level) or not _is_nonnegative_number(route.required_reset_count):
+				return "Journey routes require a destination, level gate, and Reset requirement."
 			if not journey_map_ids.has(route.destination_map_id):
 				return "Journey route references a missing destination Map: %s." % route.destination_map_id
 			var destination_map: Dictionary = {}
@@ -229,8 +240,15 @@ static func _validate_journey(journey: Variant, monster_ids: Dictionary) -> Stri
 			if destination_map.get("primary_hub", "") != route.destination_hub:
 				return "Journey route destination hub does not match its destination Map: %s." % route.id
 	var reset: Dictionary = journey.reset
-	if not reset.has_all(["required_level", "interaction_map_id", "interaction_hub", "restart_map_id", "permanent_starting_attribute_points"]) or int(reset.required_level) != int(curve.maximum_level) or not _is_positive_number(reset.permanent_starting_attribute_points) or not journey_map_ids.has(reset.interaction_map_id) or not journey_map_ids.has(reset.restart_map_id):
-		return "Journey Reset requires the maximum Level, a restart Map, and permanent starting attribute points."
+	if not reset.has_all(["required_level", "interaction_map_id", "interaction_hub", "restart_map_id", "first_reset_unlock_map_id", "permanent_starting_attribute_points"]) or int(reset.required_level) != int(curve.maximum_level) or not _is_positive_number(reset.permanent_starting_attribute_points) or not journey_map_ids.has(reset.interaction_map_id) or not journey_map_ids.has(reset.restart_map_id) or not journey_map_ids.has(reset.first_reset_unlock_map_id):
+		return "Journey Reset requires the maximum Level, restart Map, first-Reset Map Unlock, and permanent starting attribute points."
+	var first_reset_route_found := false
+	for map_definition in journey.maps:
+		for route in map_definition.get("routes", []):
+			if route.get("destination_map_id", "") == reset.first_reset_unlock_map_id and int(route.get("required_reset_count", 0)) == 1:
+				first_reset_route_found = true
+	if not first_reset_route_found:
+		return "Journey first-Reset Map Unlock requires a first-Reset route."
 	var reset_hub_exists := false
 	for map_definition in journey.maps:
 		if map_definition.get("id", "") == reset.interaction_map_id and map_definition.get("primary_hub", "") == reset.interaction_hub:

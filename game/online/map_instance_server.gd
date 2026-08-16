@@ -522,6 +522,7 @@ func _configure_combat() -> Dictionary:
 		"class_definitions": package.definitions.classes,
 		"skill_definitions": package.definitions.skills,
 		"trait_definitions": package.definitions.traits,
+		"monster_definitions": package.definitions.monsters,
 		"equipment_definitions": package.definitions.equipment,
 		"journey_definitions": package.definitions.get("journey", {})
 	})

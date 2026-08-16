@@ -86,7 +86,7 @@ func _on_map_admitted(_character_id: String) -> void:
 	map_admitted = true
 	pending_skill_books = online_map_client.skill_book_records.duplicate(true)
 	mentor_offers = online_map_client.mentor_offers.duplicate(true)
-	hud.show_status("Character admitted to %s. F1/F2: normal Hotspots; F3: Boss guarantee; M: Mentor Offers. T: Tenebris route. 6–8: shop Potions. Left click: Basic Attack; keys 1–5 select Active Skills." % active_map.display_name)
+	hud.show_status("Character admitted to %s. F1/F2: normal Hotspots; F3: optional Boss. M: Mentor Offers. T: Tenebris route; G: Cinerath after Reset 1. 6–8: shop Potions. Left click: Basic Attack; keys 1–5 select Active Skills." % active_map.display_name)
 	_show_journey_status(online_map_client.journey_state)
 
 func _on_skill_book_awarded(skill_id: String, skill_book_id: String) -> void:
@@ -133,6 +133,25 @@ func _process(_delta: float) -> void:
 	if map_admitted and is_instance_valid(online_map_client):
 		online_map_client.set_movement_input(Input.get_vector("move_left", "move_right", "move_up", "move_down"))
 
+func _enter_available_hotspot(index: int) -> void:
+	var current_map_id := str(online_map_client.journey_state.get("current_map_id", ""))
+	var level := int(online_map_client.journey_state.get("level", 1))
+	var available: Array = []
+	for map_definition in active_package.definitions.journey.maps:
+		if map_definition.id != current_map_id:
+			continue
+		for band in map_definition.world_bands:
+			if level < int(band.minimum_level):
+				continue
+			for hotspot in band.hotspots:
+				if level >= int(hotspot.minimum_level):
+					available.append(hotspot)
+		break
+	if index >= available.size():
+		hud.show_status("No Hotspot is available on this route yet.")
+		return
+	online_map_client.enter_hotspot(str(available[index].id))
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not map_admitted:
 		return
@@ -165,16 +184,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		hud.show_status("Confirming Reset with the Map Host...")
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F1:
-		online_map_client.enter_hotspot("hotspot.windgrass_meadow")
+		_enter_available_hotspot(0)
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F2:
-		online_map_client.enter_hotspot("hotspot.ruined_watchtower")
+		_enter_available_hotspot(1)
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F3:
-		online_map_client.enter_hotspot("hotspot.ember_crown")
+		_enter_available_hotspot(2)
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_T:
 		online_map_client.travel_route("route.tenebris_breach")
+		return
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_G:
+		online_map_client.travel_route("route.cinerath_ashway")
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_H:
 		online_map_client.return_to_hub()

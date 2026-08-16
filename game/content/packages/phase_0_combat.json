@@ -1,5 +1,5 @@
 {
-  "package_id": "package.phase_0.combat.v5",
+  "package_id": "package.phase_0.combat.v6",
   "schema_version": "content.schema.v2",
   "compatibility_manifest": { "protocol": "gameplay.protocol.v1", "interface": "combat.interface.v1", "schema": "content.schema.v2", "simulation": "phase_0.combat.v1", "server_content": "server_content.v1", "display": "phase_0.display.v1" },
   "classes": [
@@ -37,14 +37,28 @@
     { "id": "item.mage.ember_wand", "display_name": "Ember Wand", "class_id": "class.mage", "slot": "weapon", "damage_bonus": 0.12 },
     { "id": "item.cleric.sun_mace", "display_name": "Sun Mace", "class_id": "class.cleric", "slot": "weapon", "damage_bonus": 0.12 }
   ],
-  "monsters": [{ "id": "monster.emberling", "display_name": "Emberling", "maximum_health": 140 }],
+  "monsters": [
+    { "id": "monster.emberling", "display_name": "Emberling", "maximum_health": 140, "damage": 10 },
+    { "id": "monster.ash_hound", "display_name": "Ash Hound", "maximum_health": 220, "damage": 16 },
+    { "id": "monster.cinder_ravager", "display_name": "Cinder Ravager", "maximum_health": 280, "damage": 20 },
+    { "id": "monster.waste_scavenger", "display_name": "Waste Scavenger", "maximum_health": 420, "damage": 27 },
+    { "id": "monster.ruin_hexer", "display_name": "Ruin Hexer", "maximum_health": 520, "damage": 33 },
+    { "id": "monster.furnace_mauler", "display_name": "Furnace Mauler", "maximum_health": 720, "damage": 42 },
+    { "id": "monster.furnace_channeler", "display_name": "Furnace Channeler", "maximum_health": 840, "damage": 48 },
+    { "id": "monster.core_devourer", "display_name": "Core Devourer", "maximum_health": 980, "damage": 58 },
+    { "id": "monster.abyss_oracle", "display_name": "Abyss Oracle", "maximum_health": 1100, "damage": 66 },
+    { "id": "monster.ravakar", "display_name": "Ravakar, the Ashmaw", "maximum_health": 640, "damage": 34 },
+    { "id": "monster.vespera", "display_name": "Vespera, the Ruin-Singer", "maximum_health": 1320, "damage": 56 },
+    { "id": "monster.ferronar", "display_name": "Ferronar, the Chainforged", "maximum_health": 2080, "damage": 82 },
+    { "id": "monster.nexarion", "display_name": "Nexarion, the Black Sun", "maximum_health": 3200, "damage": 120 }
+  ],
   "maps": [{ "id": "map.phase_0_arena", "display_name": "Phase 0 Arena", "monster_ids": ["monster.emberling"], "barrier_cap_ratio": 0.35, "blocked_terrain_segments": [] }],
   "journey": {
     "experience_curve": { "base": 80, "per_level": 40, "maximum_level": 400 },
     "starting_gold": 120,
     "starting_health": 100,
     "starting_mana": 100,
-    "reset": { "required_level": 400, "interaction_map_id": "map.tenebris", "interaction_hub": "tenebris.primary_hub", "restart_map_id": "map.aurevia", "permanent_starting_attribute_points": 5 },
+    "reset": { "required_level": 400, "interaction_map_id": "map.tenebris", "interaction_hub": "tenebris.primary_hub", "restart_map_id": "map.aurevia", "first_reset_unlock_map_id": "map.cinerath", "permanent_starting_attribute_points": 5 },
     "maps": [
       {
         "id": "map.aurevia",
@@ -72,7 +86,8 @@
           }
         ],
         "routes": [
-          { "id": "route.tenebris_breach", "display_name": "Tenebris Breach", "destination_map_id": "map.tenebris", "destination_hub": "tenebris.primary_hub", "required_level": 5 }
+          { "id": "route.tenebris_breach", "display_name": "Tenebris Breach", "destination_map_id": "map.tenebris", "destination_hub": "tenebris.primary_hub", "required_level": 5, "required_reset_count": 0 },
+          { "id": "route.cinerath_ashway", "display_name": "Cinerath Ashway", "destination_map_id": "map.cinerath", "destination_hub": "cinerath.primary_hub", "required_level": 1, "required_reset_count": 1 }
         ]
       },
       {
@@ -103,6 +118,38 @@
           { "id": "band.abyssal_core", "display_name": "Abyssal Core", "minimum_level": 396, "hotspots": [
             { "id": "hotspot.voidforge_ring", "display_name": "Voidforge Ring", "kind": "Confined Hotspot", "minimum_level": 396, "pack_size": 14, "monster_id": "monster.emberling", "experience": 15650, "gold": 230, "spawn_regions": [{ "id": "spawn.voidforge.north", "origin": [720, 520], "radius": 60 }, { "id": "spawn.voidforge.south", "origin": [900, 520], "radius": 60 }] },
             { "id": "hotspot.heart_of_ash", "display_name": "Heart of Ash", "kind": "Open Hotspot", "minimum_level": 400, "pack_size": 14, "monster_id": "monster.emberling", "experience": 15820, "gold": 238, "spawn_regions": [{ "id": "spawn.heart.west", "origin": [720, 650], "radius": 76 }, { "id": "spawn.heart.east", "origin": [900, 650], "radius": 76 }] }
+          ] }
+        ],
+        "routes": []
+      },
+      {
+        "id": "map.cinerath",
+        "display_name": "Cinerath",
+        "primary_hub": "cinerath.primary_hub",
+        "monster_families": [
+          { "id": "family.ignari", "display_name": "Ignari" },
+          { "id": "family.malefari", "display_name": "Malefari" }
+        ],
+        "world_bands": [
+          { "id": "band.outer_wastes", "display_name": "Outer Wastes", "minimum_level": 1, "recommended_reset_min": 1, "recommended_reset_max": 4, "hotspots": [
+            { "id": "hotspot.blackglass_flats", "display_name": "Blackglass Flats", "kind": "Open Hotspot", "monster_family_id": "family.ignari", "minimum_level": 1, "pack_size": 10, "monster_id": "monster.ash_hound", "experience": 180, "gold": 34, "spawn_regions": [{ "id": "spawn.blackglass.north", "origin": [360, 350], "radius": 76 }, { "id": "spawn.blackglass.south", "origin": [540, 350], "radius": 76 }] },
+            { "id": "hotspot.ashwind_ravine", "display_name": "Ashwind Ravine", "kind": "Confined Hotspot", "monster_family_id": "family.ignari", "minimum_level": 1, "pack_size": 11, "monster_id": "monster.cinder_ravager", "experience": 220, "gold": 40, "spawn_regions": [{ "id": "spawn.ashwind.west", "origin": [360, 520], "radius": 60 }, { "id": "spawn.ashwind.east", "origin": [540, 520], "radius": 60 }] },
+            { "id": "hotspot.ravakar_ashmaw", "display_name": "Ravakar, the Ashmaw", "kind": "Boss Encounter", "monster_family_id": "family.ignari", "minimum_level": 1, "pack_size": 1, "monster_id": "monster.ravakar", "experience": 480, "gold": 110, "spawn_regions": [{ "id": "spawn.ravakar.north", "origin": [720, 520], "radius": 20 }, { "id": "spawn.ravakar.south", "origin": [760, 520], "radius": 20 }] }
+          ] },
+          { "id": "band.scorched_ruins", "display_name": "Scorched Ruins", "minimum_level": 1, "recommended_reset_min": 5, "recommended_reset_max": 9, "hotspots": [
+            { "id": "hotspot.resonant_causeway", "display_name": "Resonant Causeway", "kind": "Open Hotspot", "monster_family_id": "family.malefari", "minimum_level": 1, "pack_size": 12, "monster_id": "monster.waste_scavenger", "experience": 4100, "gold": 95, "spawn_regions": [{ "id": "spawn.resonant.north", "origin": [720, 350], "radius": 76 }, { "id": "spawn.resonant.south", "origin": [900, 350], "radius": 76 }] },
+            { "id": "hotspot.cinder_archive", "display_name": "Cinder Archive", "kind": "Confined Hotspot", "monster_family_id": "family.malefari", "minimum_level": 1, "pack_size": 12, "monster_id": "monster.ruin_hexer", "experience": 4380, "gold": 102, "spawn_regions": [{ "id": "spawn.archive.west", "origin": [720, 520], "radius": 60 }, { "id": "spawn.archive.east", "origin": [900, 520], "radius": 60 }] },
+            { "id": "hotspot.vespera_ruin_singer", "display_name": "Vespera, the Ruin-Singer", "kind": "Boss Encounter", "monster_family_id": "family.malefari", "minimum_level": 1, "pack_size": 1, "monster_id": "monster.vespera", "experience": 9200, "gold": 230, "spawn_regions": [{ "id": "spawn.vespera.north", "origin": [720, 650], "radius": 20 }, { "id": "spawn.vespera.south", "origin": [760, 650], "radius": 20 }] }
+          ] },
+          { "id": "band.infernal_furnace", "display_name": "Infernal Furnace", "minimum_level": 1, "recommended_reset_min": 10, "recommended_reset_max": 14, "hotspots": [
+            { "id": "hotspot.slag_conduits", "display_name": "Slag Conduits", "kind": "Confined Hotspot", "monster_family_id": "family.ignari", "minimum_level": 1, "pack_size": 13, "monster_id": "monster.furnace_mauler", "experience": 8100, "gold": 160, "spawn_regions": [{ "id": "spawn.slag.north", "origin": [360, 650], "radius": 60 }, { "id": "spawn.slag.south", "origin": [540, 650], "radius": 60 }] },
+            { "id": "hotspot.furnace_spillway", "display_name": "Furnace Spillway", "kind": "Open Hotspot", "monster_family_id": "family.ignari", "minimum_level": 1, "pack_size": 13, "monster_id": "monster.furnace_channeler", "experience": 8420, "gold": 168, "spawn_regions": [{ "id": "spawn.spillway.west", "origin": [720, 350], "radius": 76 }, { "id": "spawn.spillway.east", "origin": [900, 350], "radius": 76 }] },
+            { "id": "hotspot.ferronar_chainforged", "display_name": "Ferronar, the Chainforged", "kind": "Boss Encounter", "monster_family_id": "family.ignari", "minimum_level": 1, "pack_size": 1, "monster_id": "monster.ferronar", "experience": 17400, "gold": 360, "spawn_regions": [{ "id": "spawn.ferronar.north", "origin": [720, 520], "radius": 20 }, { "id": "spawn.ferronar.south", "origin": [760, 520], "radius": 20 }] }
+          ] },
+          { "id": "band.abyssal_core", "display_name": "Abyssal Core", "minimum_level": 1, "recommended_reset_min": 15, "recommended_reset_max": 20, "hotspots": [
+            { "id": "hotspot.voidforge_ring", "display_name": "Voidforge Ring", "kind": "Confined Hotspot", "monster_family_id": "family.malefari", "minimum_level": 1, "pack_size": 14, "monster_id": "monster.abyss_oracle", "experience": 12100, "gold": 235, "spawn_regions": [{ "id": "spawn.voidforge.north", "origin": [360, 350], "radius": 60 }, { "id": "spawn.voidforge.south", "origin": [540, 350], "radius": 60 }] },
+            { "id": "hotspot.heart_of_ash", "display_name": "Heart of Ash", "kind": "Open Hotspot", "monster_family_id": "family.malefari", "minimum_level": 1, "pack_size": 14, "monster_id": "monster.abyss_oracle", "experience": 12480, "gold": 244, "spawn_regions": [{ "id": "spawn.heart.west", "origin": [360, 520], "radius": 76 }, { "id": "spawn.heart.east", "origin": [540, 520], "radius": 76 }] },
+            { "id": "hotspot.nexarion_black_sun", "display_name": "Nexarion, the Black Sun", "kind": "Boss Encounter", "monster_family_id": "family.malefari", "minimum_level": 1, "pack_size": 1, "monster_id": "monster.nexarion", "experience": 25800, "gold": 520, "spawn_regions": [{ "id": "spawn.nexarion.north", "origin": [720, 520], "radius": 20 }, { "id": "spawn.nexarion.south", "origin": [760, 520], "radius": 20 }] }
           ] }
         ],
         "routes": []

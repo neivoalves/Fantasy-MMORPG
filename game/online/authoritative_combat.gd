@@ -14,6 +14,7 @@ var character_maximum_health := 100
 var character_maximum_mana := 100
 var monster_health := 140
 var monster_damage := 10
+var use_monster_stat_overrides := false
 var monster_attack_range := 48.0
 var monster_attack_cooldown_ticks := 20
 var interest_radius := 400.0
@@ -23,6 +24,7 @@ var tick := 0
 var class_definitions := {}
 var skill_definitions := {}
 var trait_definitions := {}
+var monster_definitions := {}
 var equipment_definitions := {}
 var characters := {}
 var peer_character_ids := {}
@@ -40,6 +42,7 @@ func configure(rules: Dictionary) -> void:
 	character_maximum_mana = rules.get("character_maximum_mana", character_maximum_mana)
 	monster_health = rules.get("monster_health", monster_health)
 	monster_damage = rules.get("monster_damage", monster_damage)
+	use_monster_stat_overrides = rules.get("use_monster_stat_overrides", false)
 	monster_attack_range = rules.get("monster_attack_range", monster_attack_range)
 	monster_attack_cooldown_ticks = rules.get("monster_attack_cooldown_ticks", monster_attack_cooldown_ticks)
 	interest_radius = rules.get("interest_radius", interest_radius)
@@ -50,6 +53,7 @@ func configure(rules: Dictionary) -> void:
 	class_definitions = _definitions_by_id(rules.get("class_definitions", []))
 	skill_definitions = _definitions_by_id(rules.get("skill_definitions", []))
 	trait_definitions = _definitions_by_id(rules.get("trait_definitions", []))
+	monster_definitions = _definitions_by_id(rules.get("monster_definitions", []))
 	equipment_definitions = _definitions_by_id(rules.get("equipment_definitions", []))
 	if class_definitions.is_empty():
 		_configure_legacy_basic_attack(rules)
@@ -68,6 +72,7 @@ func configure_class_kits(overrides: Dictionary = {}) -> void:
 		"character_maximum_mana": 100,
 		"monster_health": overrides.get("monster_health", package.definitions.monsters[0].maximum_health),
 		"monster_damage": overrides.get("monster_damage", 10),
+		"use_monster_stat_overrides": overrides.has("monster_health") or overrides.has("monster_damage"),
 		"monster_attack_range": 48.0,
 		"monster_attack_cooldown_ticks": TICK_RATE,
 		"pack_size": overrides.get("pack_size", 10),
@@ -77,6 +82,7 @@ func configure_class_kits(overrides: Dictionary = {}) -> void:
 		"class_definitions": package.definitions.classes,
 		"skill_definitions": package.definitions.skills,
 		"trait_definitions": package.definitions.traits,
+		"monster_definitions": package.definitions.monsters,
 		"equipment_definitions": package.definitions.equipment,
 		"journey_definitions": package.definitions.get("journey", {})
 	})
@@ -331,12 +337,15 @@ func enter_hotspot(character_id: String, hotspot_id: String) -> Dictionary:
 	var result := journey.enter_hotspot(character_id, hotspot_id)
 	if result.get("accepted") != true:
 		return result
-	_spawn_pack(int(result.pack.pack_size), result.pack.get("spawn_regions", []), hotspot_id, character_id)
+	var monster_definition: Dictionary = {} if use_monster_stat_overrides else monster_definitions.get(result.pack.get("monster_id", ""), {})
+	_spawn_pack(int(result.pack.pack_size), result.pack.get("spawn_regions", []), hotspot_id, character_id, monster_definition)
 	_sync_journey_state(characters[character_id], result.journey_state)
 	return {"accepted": true, "journey_state": characters[character_id].journey_state.duplicate(true), "pack": result.pack}
 
 func travel_route(character_id: String, route_id: String) -> Dictionary:
-	var result := journey.travel(character_id, route_id)
+	if not characters.has(character_id):
+		return _rejected("character_unavailable")
+	var result := journey.travel(character_id, route_id, int(characters[character_id].get("reset_count", 0)))
 	if result.get("accepted") != true:
 		return result
 	_sync_journey_state(characters[character_id], result.journey_state)
@@ -557,7 +566,7 @@ func _process_monster_attacks() -> void:
 		if target.is_empty() or monster.position.distance_to(target.position) > monster_attack_range:
 			continue
 		monster.next_attack_tick = tick + monster_attack_cooldown_ticks
-		_apply_damage_to_character(target, monster_damage, monster.monster_id)
+		_apply_damage_to_character(target, int(monster.get("damage", monster_damage)), monster.monster_id)
 
 func _damage_monster(monster: Dictionary, damage: int, character_id: String) -> int:
 	if monster.health <= 0:
@@ -723,7 +732,9 @@ func _nearest_living_character(origin: Vector2) -> Dictionary:
 			nearest_distance = origin.distance_to(character.position)
 	return nearest
 
-func _spawn_pack(pack_size: int, spawn_regions: Array = [], hotspot_id := "", owner_character_id := "") -> void:
+func _spawn_pack(pack_size: int, spawn_regions: Array = [], hotspot_id := "", owner_character_id := "", monster_definition: Dictionary = {}) -> void:
+	var pack_health := int(monster_definition.get("maximum_health", monster_health))
+	var pack_damage := int(monster_definition.get("damage", monster_damage))
 	var removable_ids: Array = []
 	for monster_id in monsters:
 		var existing_owner := str(monsters[monster_id].get("owner_character_id", ""))
@@ -736,7 +747,7 @@ func _spawn_pack(pack_size: int, spawn_regions: Array = [], hotspot_id := "", ow
 	if spawn_regions.is_empty():
 		for index in pack_size:
 			var legacy_monster_id := "monster.%d" % (index + 1) if legacy_ids else "monster:%s:%d" % [owner_character_id, index + 1]
-			monsters[legacy_monster_id] = {"monster_id": legacy_monster_id, "position": Vector2(360.0 + (index % 5) * 42.0, 350.0 + (index / 5) * 44.0), "health": monster_health, "maximum_health": monster_health, "next_attack_tick": 0, "hotspot_id": hotspot_id, "spawn_region_id": "", "owner_character_id": owner_character_id}
+			monsters[legacy_monster_id] = {"monster_id": legacy_monster_id, "position": Vector2(360.0 + (index % 5) * 42.0, 350.0 + (index / 5) * 44.0), "health": pack_health, "maximum_health": pack_health, "damage": pack_damage, "next_attack_tick": 0, "hotspot_id": hotspot_id, "spawn_region_id": "", "owner_character_id": owner_character_id}
 		return
 	var region: Dictionary = {}
 	if not spawn_regions.is_empty():
@@ -748,7 +759,7 @@ func _spawn_pack(pack_size: int, spawn_regions: Array = [], hotspot_id := "", ow
 		var angle := float(index) / float(maxi(1, pack_size)) * TAU
 		var position := origin + Vector2(cos(angle), sin(angle)) * minf(radius * 0.55, 42.0 + float(index % 3) * 8.0)
 		var monster_id := "monster.%d" % (index + 1) if legacy_ids else "monster:%s:%d" % [owner_character_id, index + 1]
-		monsters[monster_id] = {"monster_id": monster_id, "position": position, "health": monster_health, "maximum_health": monster_health, "next_attack_tick": 0, "hotspot_id": hotspot_id, "spawn_region_id": region.get("id", ""), "owner_character_id": owner_character_id}
+		monsters[monster_id] = {"monster_id": monster_id, "position": position, "health": pack_health, "maximum_health": pack_health, "damage": pack_damage, "next_attack_tick": 0, "hotspot_id": hotspot_id, "spawn_region_id": region.get("id", ""), "owner_character_id": owner_character_id}
 
 func _spawn_monster_rewards(monster: Dictionary, character_id: String) -> void:
 	var gold := journey.gold_reward(character_id, str(monster.get("hotspot_id", "")))
