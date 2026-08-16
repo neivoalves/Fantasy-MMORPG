@@ -86,7 +86,7 @@ func _on_map_admitted(_character_id: String) -> void:
 	map_admitted = true
 	pending_skill_books = online_map_client.skill_book_records.duplicate(true)
 	mentor_offers = online_map_client.mentor_offers.duplicate(true)
-	hud.show_status("Character admitted to %s. F1/F2: normal Hotspots; F3: optional Boss. M: Mentor Offers. T: Tenebris route; G: Cinerath after Reset 1. 6–8: shop Potions. Left click: Basic Attack; keys 1–5 select Active Skills." % active_map.display_name)
+	hud.show_status("Character admitted to %s. F1–F12: available Hotspots and optional Bosses. M: Mentor Offers. T: Tenebris route; G: Cinerath after Reset 1. 6–8: shop Potions. Left click: Basic Attack; keys 1–5 select Active Skills." % active_map.display_name)
 	_show_journey_status(online_map_client.journey_state)
 
 func _on_skill_book_awarded(skill_id: String, skill_book_id: String) -> void:
@@ -183,14 +183,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		online_map_client.confirm_reset()
 		hud.show_status("Confirming Reset with the Map Host...")
 		return
-	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F1:
-		_enter_available_hotspot(0)
-		return
-	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F2:
-		_enter_available_hotspot(1)
-		return
-	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_F3:
-		_enter_available_hotspot(2)
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode >= KEY_F1 and event.keycode <= KEY_F12:
+		_enter_available_hotspot(event.keycode - KEY_F1)
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_T:
 		online_map_client.travel_route("route.tenebris_breach")

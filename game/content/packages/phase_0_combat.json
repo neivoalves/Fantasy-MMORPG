@@ -152,7 +152,9 @@
             { "id": "hotspot.nexarion_black_sun", "display_name": "Nexarion, the Black Sun", "kind": "Boss Encounter", "monster_family_id": "family.malefari", "minimum_level": 1, "pack_size": 1, "monster_id": "monster.nexarion", "experience": 25800, "gold": 520, "spawn_regions": [{ "id": "spawn.nexarion.north", "origin": [720, 520], "radius": 20 }, { "id": "spawn.nexarion.south", "origin": [760, 520], "radius": 20 }] }
           ] }
         ],
-        "routes": []
+        "routes": [
+          { "id": "route.tenebris_return", "display_name": "Tenebris Return", "destination_map_id": "map.tenebris", "destination_hub": "tenebris.primary_hub", "required_level": 1, "required_reset_count": 0 }
+        ]
       }
     ],
     "potions": [

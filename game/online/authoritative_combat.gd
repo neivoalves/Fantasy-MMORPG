@@ -338,7 +338,8 @@ func enter_hotspot(character_id: String, hotspot_id: String) -> Dictionary:
 	if result.get("accepted") != true:
 		return result
 	var monster_definition: Dictionary = {} if use_monster_stat_overrides else monster_definitions.get(result.pack.get("monster_id", ""), {})
-	_spawn_pack(int(result.pack.pack_size), result.pack.get("spawn_regions", []), hotspot_id, character_id, monster_definition)
+	var owner_character_id := "" if result.pack.get("kind", "") == "Boss Encounter" else character_id
+	_spawn_pack(int(result.pack.pack_size), result.pack.get("spawn_regions", []), hotspot_id, owner_character_id, monster_definition)
 	_sync_journey_state(characters[character_id], result.journey_state)
 	return {"accepted": true, "journey_state": characters[character_id].journey_state.duplicate(true), "pack": result.pack}
 

@@ -136,10 +136,13 @@ func _test_cinerath_requires_a_reset_and_supports_the_reset_twenty_route() -> vo
 	_expect(combat.monster_state("monster.1").maximum_health == 220, "Cinerath's Outer Wastes starts with a stronger Monster Family")
 	combat.return_to_hub("cinerath.route")
 	var optional_boss := combat.enter_hotspot("cinerath.route", "hotspot.ravakar_ashmaw")
-	_expect(optional_boss.accepted and combat.monster_state("monster.1").maximum_health == 640, "an optional public Boss carries its source Family's stronger signature")
+	_expect(optional_boss.accepted and combat.monster_state("monster.1").maximum_health == 640 and str(combat.monster_state("monster.1").get("owner_character_id", "")) == "", "an optional public Boss carries its source Family's stronger shared signature")
 	combat.return_to_hub("cinerath.route")
 	var abyssal_band := combat.enter_hotspot("cinerath.route", "hotspot.voidforge_ring")
 	_expect(abyssal_band.accepted and combat.monster_state("monster.1").maximum_health == 1_100, "Cinerath's deepest World Band remains reachable without an internal gate but escalates naturally in strength")
+	combat.return_to_hub("cinerath.route")
+	var tenebris_return := combat.travel_route("cinerath.route", "route.tenebris_return")
+	_expect(tenebris_return.accepted and tenebris_return.journey_state.current_map_id == "map.tenebris", "Cinerath has a readable return route to the Reset hub")
 
 func _clear_pack(combat: RefCounted, character_id: String, hotspot_id: String, pack_size: int) -> void:
 	combat.enter_hotspot(character_id, hotspot_id)
