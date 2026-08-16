@@ -47,6 +47,37 @@ test("Neutral Age Screen retains only Age Eligibility evidence", async () => {
   assert.equal(result.age_eligibility_evidence.declared_territory, undefined);
 });
 
+test("portal binds the Wrangler fetch dependency before calling Nakama", async () => {
+  const executionContext = {
+    fetch: function (_url, _options) {
+      assert.equal(this, globalThis);
+      return Promise.resolve(Response.json({ accepted: true, age_eligibility_evidence: { receipt_id: "age-1", eligible: true, assessed_on: "2026-08-13" } }));
+    }
+  };
+  const response = await worker.fetch(ageEligibilityRequest(), environment, executionContext);
+
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).accepted, true);
+});
+
+test("local portal returns a verification link without sending external email", async () => {
+  const localEnvironment = { ...environment, LOCAL_DEVELOPMENT: "true", ACCOUNT_PORTAL_ORIGIN: "http://127.0.0.1:8787" };
+  const ageEvidence = { receipt_id: "age-1", eligible: true, assessed_on: "2026-08-13" };
+  const request = registrationRequest(ageEvidence);
+  const response = await worker.fetch(request, localEnvironment, {
+    fetch: async (url) => {
+      assert.equal(url, localEnvironment.NAKAMA_ONBOARDING_URL);
+      return Response.json({ accepted: true, registration_id: "registration-1", verification_token: "opaque-token" });
+    }
+  });
+
+  assert.equal(response.status, 202);
+  const result = await response.json();
+  assert.equal(result.accepted, true);
+  assert.match(result.verification_url, /127\.0\.0\.1:8787\/verify/);
+  assert.match(result.verification_url, /registration_id=registration-1/);
+});
+
 test("portal sends a first-party verification link only after Nakama accepts trusted German eligibility", async () => {
   const calls = [];
   const response = await worker.fetch(registrationRequest({ receipt_id: "age-1", eligible: true, assessed_on: "2026-08-13" }), environment, {

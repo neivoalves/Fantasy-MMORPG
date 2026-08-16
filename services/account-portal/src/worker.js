@@ -2,7 +2,9 @@ const APPROVED_TERRITORY = "DE";
 
 export default {
   async fetch(request, environment, executionContext) {
-    const dependencies = executionContext && typeof executionContext.fetch === "function" ? executionContext : { fetch };
+    const dependencies = executionContext && typeof executionContext.fetch === "function"
+      ? { fetch: executionContext.fetch.bind(globalThis) }
+      : { fetch: globalThis.fetch.bind(globalThis) };
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/") {
       return neutralAgeScreen();
@@ -30,7 +32,7 @@ function neutralAgeScreen() {
 let evidence;
 const status = document.querySelector('#status');
 document.querySelector('#age-form').addEventListener('submit', async event => { event.preventDefault(); const response = await fetch('/api/age-eligibility', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({birth_date: new FormData(event.target).get('birth_date')}) }); const result = await response.json(); if (!result.accepted) { status.textContent = 'This account cannot be created.'; return; } evidence = result.age_eligibility_evidence; event.target.hidden = true; document.querySelector('#registration-form').hidden = false; status.textContent = 'You may continue.'; });
-document.querySelector('#registration-form').addEventListener('submit', async event => { event.preventDefault(); const data = Object.fromEntries(new FormData(event.target)); const response = await fetch('/api/registration', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({...data, age_eligibility_evidence: evidence}) }); status.textContent = response.ok ? 'Check your email for the verification link.' : 'Account creation could not be completed.'; });
+document.querySelector('#registration-form').addEventListener('submit', async event => { event.preventDefault(); const data = Object.fromEntries(new FormData(event.target)); const response = await fetch('/api/registration', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({...data, age_eligibility_evidence: evidence}) }); const result = await response.json(); status.textContent = response.ok ? (result.verification_url ? 'Account created. Verify it here: ' + result.verification_url : 'Check your email for the verification link.') : 'Account creation could not be completed: ' + (result.reason || 'unknown error'); });
 </script></main></body></html>`, { headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
@@ -52,7 +54,8 @@ async function beginRegistration(request, environment, dependencies) {
     return rejected("request_invalid", 400);
   }
   const declaredTerritory = normalizedTerritory(requestBody.declared_territory);
-  const coarseTerritory = normalizedTerritory(request.cf && request.cf.country);
+  const coarseTerritory = normalizedTerritory(request.cf && request.cf.country)
+    || (environment.LOCAL_DEVELOPMENT === "true" ? APPROVED_TERRITORY : "");
   if (declaredTerritory !== APPROVED_TERRITORY) {
     return rejected("territory_unavailable", 403);
   }
@@ -75,6 +78,9 @@ async function beginRegistration(request, environment, dependencies) {
   const link = new URL("/verify", environment.ACCOUNT_PORTAL_ORIGIN);
   link.searchParams.set("registration_id", registration.registration_id);
   link.searchParams.set("token", registration.verification_token);
+  if (environment.LOCAL_DEVELOPMENT === "true") {
+    return json({ accepted: true, verification_url: link.toString() }, 202);
+  }
   const delivery = await dependencies.fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {

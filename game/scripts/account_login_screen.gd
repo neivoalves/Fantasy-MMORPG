@@ -4,7 +4,7 @@ extends CanvasLayer
 signal character_selected(account_id: String, character_id: String, session_token: String)
 
 const NakamaGameClientScript = preload("res://scripts/nakama_game_client.gd")
-const ACCOUNT_PORTAL_URL := "https://accounts.example-game.de"
+const DEFAULT_ACCOUNT_PORTAL_URL := "http://127.0.0.1:8787"
 
 var client: NakamaGameClient
 var class_definitions: Array = []
@@ -17,10 +17,15 @@ var class_picker: OptionButton
 var build_picker: OptionButton
 var character_picker: OptionButton
 var sign_in_button: Button
+var portal_button: Button
 var create_button: Button
 var select_button: Button
+var account_portal_url := ""
 
 func _ready() -> void:
+	account_portal_url = OS.get_environment("FANTASY_ACCOUNT_PORTAL_URL")
+	if account_portal_url.is_empty():
+		account_portal_url = DEFAULT_ACCOUNT_PORTAL_URL
 	client = NakamaGameClientScript.new()
 	client.authentication_received.connect(_on_authentication_received)
 	client.character_response_received.connect(_on_character_response)
@@ -58,6 +63,7 @@ func _ready() -> void:
 	character_picker.position = Vector2(230, 350)
 	character_picker.size = Vector2(510, 34)
 	panel.add_child(character_picker)
+	portal_button = _button(panel, "Create account", Vector2(42, 385), _open_account_portal)
 	sign_in_button = _button(panel, "Sign in", Vector2(42, 435), _sign_in)
 	create_button = _button(panel, "Create character", Vector2(370, 435), _create_character)
 	select_button = _button(panel, "Select character", Vector2(700, 435), _select_character)
@@ -87,6 +93,13 @@ func _button(parent: Control, text: String, position: Vector2, handler: Callable
 func _sign_in() -> void:
 	_set_busy(true)
 	client.authenticate_email(email_input.text, password_input.text)
+
+func _open_account_portal() -> void:
+	var error := OS.shell_open(account_portal_url)
+	if error == OK:
+		status_label.text = "Create and verify your Game Account in the Account Portal, then return here to sign in."
+	else:
+		status_label.text = "Open the Account Portal manually: %s" % account_portal_url
 
 func _create_character() -> void:
 	_set_busy(true)
@@ -149,6 +162,7 @@ func _load_character_picker(characters: Array) -> void:
 
 func _set_busy(is_busy: bool) -> void:
 	sign_in_button.disabled = is_busy
+	portal_button.disabled = is_busy
 	create_button.disabled = is_busy
 	select_button.disabled = is_busy
 
@@ -157,6 +171,7 @@ func _refresh() -> void:
 	email_input.visible = not signed_in
 	password_input.visible = not signed_in
 	sign_in_button.visible = not signed_in
+	portal_button.visible = not signed_in
 	character_name_input.visible = signed_in
 	class_picker.visible = signed_in
 	build_picker.visible = signed_in
@@ -164,7 +179,7 @@ func _refresh() -> void:
 	create_button.visible = signed_in
 	select_button.visible = signed_in and character_ids.size() > 0
 	if not signed_in:
-		status_label.text = "Create and verify a Game Account at %s before signing in." % ACCOUNT_PORTAL_URL
+		status_label.text = "Create and verify a Game Account, then sign in. Use the Create account button (%s)." % account_portal_url
 
 func _show_rejection(reason: String) -> void:
 	status_label.text = "Cannot continue: %s" % reason.replace("_", " ")
