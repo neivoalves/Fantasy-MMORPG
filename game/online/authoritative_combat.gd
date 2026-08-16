@@ -339,7 +339,8 @@ func enter_hotspot(character_id: String, hotspot_id: String) -> Dictionary:
 		return result
 	var monster_definition: Dictionary = {} if use_monster_stat_overrides else monster_definitions.get(result.pack.get("monster_id", ""), {})
 	var owner_character_id := "" if result.pack.get("kind", "") == "Boss Encounter" else character_id
-	_spawn_pack(int(result.pack.pack_size), result.pack.get("spawn_regions", []), hotspot_id, owner_character_id, monster_definition)
+	if owner_character_id != "" or not _has_living_public_pack(hotspot_id):
+		_spawn_pack(int(result.pack.pack_size), result.pack.get("spawn_regions", []), hotspot_id, owner_character_id, monster_definition)
 	_sync_journey_state(characters[character_id], result.journey_state)
 	return {"accepted": true, "journey_state": characters[character_id].journey_state.duplicate(true), "pack": result.pack}
 
@@ -736,18 +737,19 @@ func _nearest_living_character(origin: Vector2) -> Dictionary:
 func _spawn_pack(pack_size: int, spawn_regions: Array = [], hotspot_id := "", owner_character_id := "", monster_definition: Dictionary = {}) -> void:
 	var pack_health := int(monster_definition.get("maximum_health", monster_health))
 	var pack_damage := int(monster_definition.get("damage", monster_damage))
+	var public_pack := owner_character_id.is_empty() and not hotspot_id.is_empty()
 	var removable_ids: Array = []
 	for monster_id in monsters:
 		var existing_owner := str(monsters[monster_id].get("owner_character_id", ""))
 		var is_legacy_seed := existing_owner.is_empty() and str(monsters[monster_id].get("hotspot_id", "")).is_empty()
-		if existing_owner == owner_character_id or is_legacy_seed:
+		if is_legacy_seed or (not public_pack and existing_owner == owner_character_id):
 			removable_ids.append(monster_id)
 	for monster_id in removable_ids:
 		monsters.erase(monster_id)
-	var legacy_ids := owner_character_id.is_empty() or characters.size() == 1
+	var legacy_ids := not public_pack and (owner_character_id.is_empty() or characters.size() == 1)
 	if spawn_regions.is_empty():
 		for index in pack_size:
-			var legacy_monster_id := "monster.%d" % (index + 1) if legacy_ids else "monster:%s:%d" % [owner_character_id, index + 1]
+			var legacy_monster_id := _pack_monster_id(index, legacy_ids, public_pack, hotspot_id, owner_character_id)
 			monsters[legacy_monster_id] = {"monster_id": legacy_monster_id, "position": Vector2(360.0 + (index % 5) * 42.0, 350.0 + (index / 5) * 44.0), "health": pack_health, "maximum_health": pack_health, "damage": pack_damage, "next_attack_tick": 0, "hotspot_id": hotspot_id, "spawn_region_id": "", "owner_character_id": owner_character_id}
 		return
 	var region: Dictionary = {}
@@ -759,8 +761,21 @@ func _spawn_pack(pack_size: int, spawn_regions: Array = [], hotspot_id := "", ow
 	for index in pack_size:
 		var angle := float(index) / float(maxi(1, pack_size)) * TAU
 		var position := origin + Vector2(cos(angle), sin(angle)) * minf(radius * 0.55, 42.0 + float(index % 3) * 8.0)
-		var monster_id := "monster.%d" % (index + 1) if legacy_ids else "monster:%s:%d" % [owner_character_id, index + 1]
+		var monster_id := _pack_monster_id(index, legacy_ids, public_pack, hotspot_id, owner_character_id)
 		monsters[monster_id] = {"monster_id": monster_id, "position": position, "health": pack_health, "maximum_health": pack_health, "damage": pack_damage, "next_attack_tick": 0, "hotspot_id": hotspot_id, "spawn_region_id": region.get("id", ""), "owner_character_id": owner_character_id}
+
+func _pack_monster_id(index: int, legacy_ids: bool, public_pack: bool, hotspot_id: String, owner_character_id: String) -> String:
+	if legacy_ids:
+		return "monster.%d" % (index + 1)
+	if public_pack:
+		return "monster:public:%s:%d" % [hotspot_id, index + 1]
+	return "monster:%s:%d" % [owner_character_id, index + 1]
+
+func _has_living_public_pack(hotspot_id: String) -> bool:
+	for monster in monsters.values():
+		if str(monster.get("hotspot_id", "")) == hotspot_id and str(monster.get("owner_character_id", "")) == "" and int(monster.get("health", 0)) > 0:
+			return true
+	return false
 
 func _spawn_monster_rewards(monster: Dictionary, character_id: String) -> void:
 	var gold := journey.gold_reward(character_id, str(monster.get("hotspot_id", "")))

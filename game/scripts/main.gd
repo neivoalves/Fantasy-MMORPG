@@ -152,6 +152,18 @@ func _enter_available_hotspot(index: int) -> void:
 		return
 	online_map_client.enter_hotspot(str(available[index].id))
 
+func _travel_to_map(destination_map_id: String) -> void:
+	var current_map_id := str(online_map_client.journey_state.get("current_map_id", ""))
+	for map_definition in active_package.definitions.journey.maps:
+		if map_definition.id != current_map_id:
+			continue
+		for route in map_definition.routes:
+			if route.destination_map_id == destination_map_id:
+				online_map_client.travel_route(str(route.id))
+				return
+		hud.show_status("No route to %s is available from this Map." % destination_map_id)
+		return
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not map_admitted:
 		return
@@ -187,10 +199,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_enter_available_hotspot(event.keycode - KEY_F1)
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_T:
-		online_map_client.travel_route("route.tenebris_breach")
+		_travel_to_map("map.tenebris")
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_G:
-		online_map_client.travel_route("route.cinerath_ashway")
+		_travel_to_map("map.cinerath")
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_H:
 		online_map_client.return_to_hub()

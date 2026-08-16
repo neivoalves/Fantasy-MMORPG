@@ -136,10 +136,22 @@ func _test_cinerath_requires_a_reset_and_supports_the_reset_twenty_route() -> vo
 	_expect(combat.monster_state("monster.1").maximum_health == 220, "Cinerath's Outer Wastes starts with a stronger Monster Family")
 	combat.return_to_hub("cinerath.route")
 	var optional_boss := combat.enter_hotspot("cinerath.route", "hotspot.ravakar_ashmaw")
-	_expect(optional_boss.accepted and combat.monster_state("monster.1").maximum_health == 640 and str(combat.monster_state("monster.1").get("owner_character_id", "")) == "", "an optional public Boss carries its source Family's stronger shared signature")
+	var public_boss_id := "monster:public:hotspot.ravakar_ashmaw:1"
+	var boss_state: Dictionary = combat.monster_state(public_boss_id)
+	_expect(optional_boss.accepted and boss_state.get("maximum_health", 0) == 640 and str(boss_state.get("owner_character_id", "")) == "", "an optional public Boss carries its source Family's stronger shared signature: %s" % [combat.monsters.keys()])
+	if boss_state.is_empty():
+		return
+	combat.monsters[public_boss_id].health = 100
+	var second_admission := combat.admit({"character_id": "cinerath.ally", "character_class": "class.mage", "build_path": "build.mage.destruction", "authority_generation": 9}, 10)
+	_expect(second_admission.accepted, "a second character can join a public Boss encounter")
+	combat.characters["cinerath.ally"].reset_count = 1
+	combat.travel_route("cinerath.ally", "route.cinerath_ashway")
+	combat.enter_hotspot("cinerath.ally", "hotspot.ravakar_ashmaw")
+	_expect(combat.monster_state(public_boss_id).health == 100, "joining a public Boss never resets its shared Health")
 	combat.return_to_hub("cinerath.route")
 	var abyssal_band := combat.enter_hotspot("cinerath.route", "hotspot.voidforge_ring")
-	_expect(abyssal_band.accepted and combat.monster_state("monster.1").maximum_health == 1_100, "Cinerath's deepest World Band remains reachable without an internal gate but escalates naturally in strength")
+	var abyssal_monsters: Array = combat.monsters.values().filter(func(monster): return monster.get("hotspot_id", "") == "hotspot.voidforge_ring")
+	_expect(abyssal_band.accepted and not abyssal_monsters.is_empty() and abyssal_monsters[0].maximum_health == 1_100, "Cinerath's deepest World Band remains reachable without an internal gate but escalates naturally in strength")
 	combat.return_to_hub("cinerath.route")
 	var tenebris_return := combat.travel_route("cinerath.route", "route.tenebris_return")
 	_expect(tenebris_return.accepted and tenebris_return.journey_state.current_map_id == "map.tenebris", "Cinerath has a readable return route to the Reset hub")
