@@ -1,5 +1,5 @@
 {
-  "package_id": "package.phase_0.combat.v7",
+  "package_id": "package.phase_0.combat.v8",
   "schema_version": "content.schema.v2",
   "compatibility_manifest": { "protocol": "gameplay.protocol.v1", "interface": "combat.interface.v1", "schema": "content.schema.v2", "simulation": "phase_0.combat.v1", "server_content": "server_content.v1", "display": "phase_0.display.v1" },
   "classes": [
@@ -83,6 +83,29 @@
     "starting_health": 100,
     "starting_mana": 100,
     "reset": { "required_level": 400, "interaction_map_id": "map.tenebris", "interaction_hub": "tenebris.primary_hub", "restart_map_id": "map.aurevia", "first_reset_unlock_map_id": "map.cinerath", "permanent_starting_attribute_points": 5 },
+    "economy": {
+      "services": [
+        { "id": "service.starter_fallback", "display_name": "Starter Fallback", "kind": "starter_fallback", "npc_id": "npc.aurevia.armorer", "gold_cost": 25 },
+        { "id": "service.potion.small", "display_name": "Small Potion", "kind": "potion", "potion_id": "potion.small", "npc_id": "npc.aurevia.apothecary", "gold_cost": 10 },
+        { "id": "service.potion.medium", "display_name": "Medium Potion", "kind": "potion", "potion_id": "potion.medium", "npc_id": "npc.aurevia.apothecary", "gold_cost": 24 },
+        { "id": "service.potion.large", "display_name": "Large Potion", "kind": "potion", "potion_id": "potion.large", "npc_id": "npc.aurevia.apothecary", "gold_cost": 52 }
+      ],
+      "refinement": {
+        "npc_id": "npc.tenebris.refiner",
+        "map_id": "map.tenebris",
+        "hub_id": "tenebris.primary_hub",
+        "max_level": 15,
+        "destruction_from_level": 10,
+        "protection_consumable_available": false,
+        "attempts": [
+          { "from_level": 10, "to_level": 11, "gold_cost": 100, "success_chance": 0.50, "destroys_on_failure": true },
+          { "from_level": 11, "to_level": 12, "gold_cost": 150, "success_chance": 0.40, "destroys_on_failure": false },
+          { "from_level": 12, "to_level": 13, "gold_cost": 225, "success_chance": 0.30, "destroys_on_failure": false },
+          { "from_level": 13, "to_level": 14, "gold_cost": 325, "success_chance": 0.20, "destroys_on_failure": false },
+          { "from_level": 14, "to_level": 15, "gold_cost": 450, "success_chance": 0.10, "destroys_on_failure": false }
+        ]
+      }
+    },
     "maps": [
       {
         "id": "map.aurevia",

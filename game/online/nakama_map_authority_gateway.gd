@@ -143,6 +143,30 @@ func equip_equipment(character_id: String, item_id: String, operation_id: String
 		"authority_generation": authority_generation
 	})
 
+func purchase_service(character_id: String, service_id: String, operation_id: String, expected_character_version: String) -> Dictionary:
+	return await _authority_rpc({
+		"action": "purchase_service",
+		"character_id": character_id,
+		"service_id": service_id,
+		"operation_id": operation_id,
+		"expected_character_version": expected_character_version,
+		"instance_id": instance_id,
+		"authority_generation": authority_generation
+	})
+
+func refine_equipment(character_id: String, item_id: String, operation_id: String, expected_character_version: String, consent: bool, npc_id := "") -> Dictionary:
+	return await _authority_rpc({
+		"action": "refine_equipment",
+		"character_id": character_id,
+		"item_id": item_id,
+		"operation_id": operation_id,
+		"expected_character_version": expected_character_version,
+		"consent": consent,
+		"npc_id": npc_id,
+		"instance_id": instance_id,
+		"authority_generation": authority_generation
+	})
+
 func _authority_rpc(command: Dictionary) -> Dictionary:
 	if runtime_http_key.is_empty() or map_authority_key.is_empty():
 		return {"accepted": false, "reason": "map_authority_unconfigured"}

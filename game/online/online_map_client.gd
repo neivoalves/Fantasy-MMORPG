@@ -17,6 +17,11 @@ signal journey_rejected(reason: String)
 signal pickup_collected(drop: Dictionary)
 signal equipment_updated(equipment: Dictionary)
 signal legendary_pickup_announced(announcement: Dictionary)
+signal service_purchased(service_id: String, journey_state: Dictionary, equipment: Dictionary)
+signal service_rejected(reason: String)
+signal refinement_quote_received(quote: Dictionary)
+signal refinement_resolved(result: Dictionary)
+signal refinement_rejected(reason: String)
 
 var network_peer := ENetMultiplayerPeer.new()
 var ticket := ""
@@ -48,6 +53,8 @@ var latest_server_tick := 0
 var admission_sent := false
 var durable_operation_sequence := 0
 var durable_operation_nonce := ""
+var pending_service_operations := {}
+var pending_refinement_operations := {}
 
 func connect_to_map(gameplay_endpoint: String, admission_ticket: String, expected_content_package_id := "", expected_content_package_digest := "", expected_instance_id := "") -> Error:
 	var parts := gameplay_endpoint.rsplit(":", true, 1)
@@ -57,8 +64,12 @@ func connect_to_map(gameplay_endpoint: String, admission_ticket: String, expecte
 	instance_id = expected_instance_id
 	content_package_id = expected_content_package_id
 	content_package_digest = expected_content_package_digest
+	if network_peer.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED:
+		network_peer = ENetMultiplayerPeer.new()
 	randomize()
-	durable_operation_nonce = "%s-%s" % [str(Time.get_ticks_usec()), str(randi())]
+	if durable_operation_nonce.is_empty():
+		durable_operation_nonce = "%s-%s" % [str(Time.get_ticks_usec()), str(randi())]
+	admission_sent = false
 	return network_peer.create_client(parts[0], int(parts[1]))
 
 func set_movement_input(direction: Vector2) -> void:
@@ -99,7 +110,27 @@ func use_potion(potion_id: String) -> void:
 	_send_journey_action("use_potion", {"potion_id": potion_id})
 
 func buy_potion(potion_id: String) -> void:
-	_send_journey_action("buy_potion", {"potion_id": potion_id})
+	buy_service("service.potion.%s" % potion_id.trim_prefix("potion."))
+
+func buy_service(service_id: String) -> void:
+	if not service_id.is_empty():
+		var operation_id: String = pending_service_operations.get(service_id, "")
+		if operation_id.is_empty():
+			operation_id = _next_operation_id("service")
+			pending_service_operations[service_id] = operation_id
+		_send({"type": "purchase_service", "service_id": service_id, "operation_id": operation_id})
+
+func inspect_refinement(item_id: String) -> void:
+	_send({"type": "inspect_refinement", "item_id": item_id})
+
+func refine_equipment(item_id: String, consent := false) -> void:
+	if item_id.is_empty():
+		return
+	var operation_id: String = pending_refinement_operations.get(item_id, "")
+	if operation_id.is_empty():
+		operation_id = _next_operation_id("refinement")
+		pending_refinement_operations[item_id] = operation_id
+	_send({"type": "refine_equipment", "item_id": item_id, "consent": consent, "operation_id": operation_id})
 
 func pickup_nearest_ground_drop() -> void:
 	_send({"type": "pickup_ground_drop", "operation_id": _next_operation_id("pickup")})
@@ -217,6 +248,26 @@ func _handle_server_message(message: Dictionary) -> void:
 			equipment = message.get("equipment", equipment)
 			character_state_version = message.get("character_state_version", character_state_version)
 			equipment_updated.emit(equipment)
+		"service_purchased":
+			pending_service_operations.erase(str(message.get("service_id", "")))
+			journey_state = message.get("journey_state", journey_state)
+			equipment = message.get("equipment", equipment)
+			character_state_version = message.get("character_state_version", character_state_version)
+			service_purchased.emit(str(message.get("service_id", "")), journey_state, equipment)
+		"service_rejected":
+			pending_service_operations.erase(str(message.get("service_id", "")))
+			service_rejected.emit(str(message.get("reason", "service_unavailable")))
+		"refinement_quote":
+			refinement_quote_received.emit(message.get("quote", {}))
+		"refinement_resolved":
+			pending_refinement_operations.erase(str(message.get("item_id", "")))
+			journey_state = message.get("journey_state", journey_state)
+			equipment = message.get("equipment", equipment)
+			character_state_version = message.get("character_state_version", character_state_version)
+			refinement_resolved.emit(message)
+		"refinement_rejected":
+			pending_refinement_operations.erase(str(message.get("item_id", "")))
+			refinement_rejected.emit(str(message.get("reason", "refinement_unavailable")))
 		"pickup_rejected", "equipment_rejected", "mentor_offer_rejected", "reset_rejected":
 			input_rejected.emit(message.get("reason", "pickup_unavailable"))
 		"snapshot":

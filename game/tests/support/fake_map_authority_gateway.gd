@@ -47,3 +47,9 @@ func record_ground_drop_pickup(_character_id: String, drop: Dictionary, journey_
 
 func equip_equipment(_character_id: String, item_id: String, operation_id: String, _expected_character_version: String) -> Dictionary:
 	return equipment_results.get(operation_id, {"accepted": true, "item_id": item_id, "equipment_inventory": [item_id], "equipped_item_ids": {"weapon": item_id}, "character_state_version": "equipment-version"})
+
+func purchase_service(_character_id: String, service_id: String, _operation_id: String, _expected_character_version: String) -> Dictionary:
+	return {"accepted": true, "service_id": service_id, "journey_state": {"character_id": _character_id, "level": 1, "experience": 0, "gold": 95, "current_map_id": "map.aurevia", "unlocked_map_ids": ["map.aurevia"], "unlocked_route_ids": [], "potion_inventory": {"potion.small": 3, "potion.medium": 1, "potion.large": 0}, "progression_epoch": 0, "progression_sequence": 0}, "equipment_inventory": ["item.mage.ember_wand"], "equipped_item_ids": {}, "equipment_refinement_levels": {}, "character_state_version": "service-version"}
+
+func refine_equipment(_character_id: String, item_id: String, _operation_id: String, _expected_character_version: String, _consent: bool, _npc_id := "") -> Dictionary:
+	return {"accepted": true, "item_id": item_id, "journey_state": {}, "equipment_inventory": [item_id], "equipped_item_ids": {}, "equipment_refinement_levels": {item_id: 11}, "from_level": 10, "to_level": 11, "succeeded": true, "destroyed": false, "gold_spent": 100, "character_state_version": "refinement-version"}

@@ -26,6 +26,7 @@ var skill_definitions := {}
 var trait_definitions := {}
 var monster_definitions := {}
 var equipment_definitions := {}
+var economy_definitions := {}
 var characters := {}
 var peer_character_ids := {}
 var monsters := {}
@@ -55,6 +56,7 @@ func configure(rules: Dictionary) -> void:
 	trait_definitions = _definitions_by_id(rules.get("trait_definitions", []))
 	monster_definitions = _definitions_by_id(rules.get("monster_definitions", []))
 	equipment_definitions = _definitions_by_id(rules.get("equipment_definitions", []))
+	economy_definitions = rules.get("economy_definitions", journey.definitions.get("economy", {})) if rules.get("economy_definitions", journey.definitions.get("economy", {})) is Dictionary else {}
 	if class_definitions.is_empty():
 		_configure_legacy_basic_attack(rules)
 	_spawn_pack(rules.get("pack_size", 10))
@@ -117,9 +119,11 @@ func admit(admission: Dictionary, peer_id: int, spawn_position := Vector2(300.0,
 			return _rejected("skill_access_invalid")
 	var equipment_inventory: Array = admission.get("equipment_inventory", [])
 	var equipped_item_ids: Dictionary = admission.get("equipped_item_ids", {})
+	var equipment_refinement_levels: Dictionary = admission.get("equipment_refinement_levels", {})
 	var equipment := _equipment_state(class_id, equipment_inventory, equipped_item_ids)
 	if equipment.is_empty():
 		return _rejected("equipment_unavailable")
+	equipment["refinement_levels"] = equipment_refinement_levels.duplicate(true)
 	var journey_state := journey.create_character(character_id, character_maximum_health, maximum_mana, admission.get("journey_state", {}))
 	characters[character_id] = {
 		"character_id": character_id, "class_id": class_id, "position": spawn_position,
@@ -131,7 +135,7 @@ func admit(admission: Dictionary, peer_id: int, spawn_position := Vector2(300.0,
 		"available_skill_ids": available_skill_ids.duplicate(), "learned_skill_ids": learned_skill_ids.duplicate(),
 		"skill_book_records": admission.get("skill_book_records", []).duplicate(true),
 		"reset_count": int(admission.get("reset_count", 0)), "permanent_starting_attribute_points": int(admission.get("permanent_starting_attribute_points", 0)),
-		"equipment_inventory": equipment.inventory, "equipped_item_ids": equipment.equipped_item_ids, "equipment_damage_bonus": equipment.damage_bonus,
+		"equipment_inventory": equipment.inventory, "equipped_item_ids": equipment.equipped_item_ids, "equipment_refinement_levels": equipment_refinement_levels.duplicate(true), "equipment_damage_bonus": equipment.damage_bonus,
 		"input": Vector2.ZERO, "last_sequence": -1, "next_action_request_tick": 0,
 		"cooldowns": {}, "basic_attack_target_id": "", "dead_until_tick": 0,
 		"journey_state": journey_state,
@@ -203,7 +207,19 @@ func update_equipment_state(character_id: String, inventory: Array, equipped_ite
 	character.equipment_damage_bonus = equipment.damage_bonus
 	return {"accepted": true, "equipment": equipment}
 
-func apply_durable_pickup(character_id: String, drop_id: String, journey_state: Dictionary, inventory: Array, equipped_item_ids: Dictionary) -> Dictionary:
+func apply_durable_service(character_id: String, result: Dictionary) -> Dictionary:
+	if not characters.has(character_id):
+		return _rejected("character_unavailable")
+	var equipment := update_equipment_state(character_id, result.get("equipment_inventory", []), result.get("equipped_item_ids", {}))
+	if equipment.get("accepted") != true:
+		return equipment
+	var character: Dictionary = characters[character_id]
+	character.equipment_refinement_levels = result.get("equipment_refinement_levels", character.get("equipment_refinement_levels", {})).duplicate(true)
+	var restored_journey_state := journey.create_character(character_id, int(character.maximum_health), int(character.maximum_mana), result.get("journey_state", journey.durable_state(character_id)))
+	_sync_journey_state(character, restored_journey_state)
+	return {"accepted": true, "service_id": result.get("service_id", ""), "journey_state": character.journey_state.duplicate(true), "equipment": inspect_equipment(character_id).equipment}
+
+func apply_durable_pickup(character_id: String, drop_id: String, journey_state: Dictionary, inventory: Array, equipped_item_ids: Dictionary, refinement_levels: Dictionary = {}) -> Dictionary:
 	var collected := confirm_ground_drop_collected(character_id, drop_id)
 	if collected.get("accepted") != true:
 		return collected
@@ -211,15 +227,41 @@ func apply_durable_pickup(character_id: String, drop_id: String, journey_state: 
 	if equipment.get("accepted") != true:
 		return equipment
 	var character: Dictionary = characters[character_id]
+	if not refinement_levels.is_empty():
+		character.equipment_refinement_levels = refinement_levels.duplicate(true)
 	var restored_journey_state := journey.create_character(character_id, int(character.maximum_health), int(character.maximum_mana), journey_state)
 	_sync_journey_state(character, restored_journey_state)
-	return {"accepted": true, "drop": collected.drop, "equipment": equipment.equipment, "journey_state": character.journey_state.duplicate(true)}
+	return {"accepted": true, "drop": collected.drop, "equipment": inspect_equipment(character_id).equipment, "journey_state": character.journey_state.duplicate(true)}
+
+func refinement_quote(character_id: String, item_id: String) -> Dictionary:
+	if not characters.has(character_id):
+		return _rejected("character_unavailable")
+	var character: Dictionary = characters[character_id]
+	if not character.get("equipment_inventory", []).has(item_id) or not equipment_definitions.has(item_id):
+		return _rejected("equipment_unavailable")
+	var current_level := int(character.get("equipment_refinement_levels", {}).get(item_id, 0))
+	var refinement: Dictionary = economy_definitions.get("refinement", {})
+	if not str(refinement.get("map_id", "")).is_empty() and str(character.journey_state.get("current_map_id", "")) != str(refinement.get("map_id", "")):
+		return _rejected("refinement_npc_required")
+	if not str(refinement.get("hub_id", "")).is_empty() and str(character.journey_state.get("current_hub", "")) != str(refinement.get("hub_id", "")):
+		return _rejected("refinement_npc_required")
+	if not str(character.journey_state.get("current_hotspot_id", "")).is_empty():
+		return _rejected("refinement_npc_required")
+	var max_level := int(refinement.get("max_level", 15))
+	if current_level >= max_level:
+		return _rejected("refinement_maximum")
+	var attempt: Dictionary = {"from_level": current_level, "to_level": current_level + 1, "gold_cost": 0, "success_chance": 1.0, "destroys_on_failure": false}
+	for candidate in refinement.get("attempts", []):
+		if int(candidate.get("from_level", -1)) == current_level:
+			attempt = candidate.duplicate(true)
+			break
+	return {"accepted": true, "npc_id": refinement.get("npc_id", ""), "item_id": item_id, "from_level": current_level, "to_level": int(attempt.to_level), "gold_cost": int(attempt.gold_cost), "success_chance": float(attempt.success_chance), "destroys_on_failure": bool(attempt.destroys_on_failure), "requires_consent": true, "protection_consumable_available": bool(refinement.get("protection_consumable_available", false))}
 
 func inspect_equipment(character_id: String) -> Dictionary:
 	if not characters.has(character_id):
 		return _rejected("character_unavailable")
 	var character: Dictionary = characters[character_id]
-	return {"accepted": true, "equipment": {"inventory": character.equipment_inventory.duplicate(), "equipped_item_ids": character.equipped_item_ids.duplicate(true), "damage_bonus": float(character.equipment_damage_bonus)}}
+	return {"accepted": true, "equipment": {"inventory": character.equipment_inventory.duplicate(), "equipped_item_ids": character.equipped_item_ids.duplicate(true), "refinement_levels": character.get("equipment_refinement_levels", {}).duplicate(true), "damage_bonus": float(character.equipment_damage_bonus)}}
 
 func spawn_ground_drop(definition: Dictionary) -> Dictionary:
 	return ground_drops.spawn(definition)

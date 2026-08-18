@@ -21,6 +21,8 @@ var pending_skill_books: Array = []
 var mentor_offers: Array = []
 var learning_skill_book_id := ""
 var reset_confirmation_pending := false
+var refinement_item_id := ""
+var refinement_consent_pending := false
 
 func _ready() -> void:
 	var admission = ContentPackageLoader.admit_from_file(CONTENT_PACKAGE_PATH, RUNTIME_SIMULATION_COMPATIBILITY)
@@ -66,20 +68,24 @@ func _connect_to_map_instance(response: Dictionary) -> void:
 	if response.get("content_package_id") != active_package.package_id or response.get("content_package_digest") != active_content_digest:
 		hud.show_status("Map Admission unavailable: active Content Package mismatch.")
 		return
-	if is_instance_valid(online_map_client):
-		online_map_client.queue_free()
-	online_map_client = OnlineMapClientScene.new()
-	online_map_client.admitted.connect(_on_map_admitted)
-	online_map_client.skill_book_awarded.connect(_on_skill_book_awarded)
-	online_map_client.skill_access_updated.connect(_on_skill_access_updated)
-	online_map_client.mentor_offers_updated.connect(_on_mentor_offers_updated)
-	online_map_client.reset_confirmed.connect(_on_reset_confirmed)
-	online_map_client.journey_updated.connect(_on_journey_updated)
-	online_map_client.journey_rejected.connect(func(reason): hud.show_status("Journey action rejected: %s." % reason))
-	online_map_client.admission_rejected.connect(func(reason): hud.show_status("Map Admission rejected: %s." % reason))
-	online_map_client.input_rejected.connect(func(reason): hud.show_status("Action rejected: %s." % reason))
-	online_map_client.legendary_pickup_announced.connect(_on_legendary_pickup_announced)
-	add_child(online_map_client)
+	if not is_instance_valid(online_map_client):
+		online_map_client = OnlineMapClientScene.new()
+		online_map_client.admitted.connect(_on_map_admitted)
+		online_map_client.skill_book_awarded.connect(_on_skill_book_awarded)
+		online_map_client.skill_access_updated.connect(_on_skill_access_updated)
+		online_map_client.mentor_offers_updated.connect(_on_mentor_offers_updated)
+		online_map_client.reset_confirmed.connect(_on_reset_confirmed)
+		online_map_client.journey_updated.connect(_on_journey_updated)
+		online_map_client.journey_rejected.connect(func(reason): hud.show_status("Journey action rejected: %s." % reason))
+		online_map_client.admission_rejected.connect(func(reason): hud.show_status("Map Admission rejected: %s." % reason))
+		online_map_client.input_rejected.connect(func(reason): hud.show_status("Action rejected: %s." % reason))
+		online_map_client.legendary_pickup_announced.connect(_on_legendary_pickup_announced)
+		online_map_client.service_purchased.connect(_on_service_purchased)
+		online_map_client.service_rejected.connect(func(reason): hud.show_status("Gold service rejected: %s" % reason))
+		online_map_client.refinement_quote_received.connect(_on_refinement_quote_received)
+		online_map_client.refinement_resolved.connect(_on_refinement_resolved)
+		online_map_client.refinement_rejected.connect(func(reason): hud.show_status("Refinement rejected: %s" % reason))
+		add_child(online_map_client)
 	if online_map_client.connect_to_map(response.gameplay_endpoint, response.ticket, active_package.package_id, active_content_digest, response.get("instance_id", "")) != OK:
 		hud.show_status("Map Admission unavailable: gameplay transport unreachable.")
 
@@ -87,7 +93,7 @@ func _on_map_admitted(_character_id: String) -> void:
 	map_admitted = true
 	pending_skill_books = online_map_client.skill_book_records.duplicate(true)
 	mentor_offers = online_map_client.mentor_offers.duplicate(true)
-	hud.show_status("Character admitted to %s. F1–F12: available Hotspots and optional Bosses. M: Mentor Offers. T: Tenebris route; G: Cinerath after Reset 1. 6–8: shop Potions. Left click: Basic Attack; keys 1–5 select Active Skills." % active_map.display_name)
+	hud.show_status("Character admitted to %s. F1–F12: available Hotspots and optional Bosses. M: Mentor Offers. T: Tenebris route; G: Cinerath after Reset 1. 6–8: shop Potions. V: inspect refinement. Left click: Basic Attack; keys 1–5 select Active Skills." % active_map.display_name)
 	_show_journey_status(online_map_client.journey_state)
 
 func _on_skill_book_awarded(skill_id: String, skill_book_id: String) -> void:
@@ -96,6 +102,26 @@ func _on_skill_book_awarded(skill_id: String, skill_book_id: String) -> void:
 
 func _on_legendary_pickup_announced(announcement: Dictionary) -> void:
 	hud.show_status("Legendary pickup: %s claimed by %s." % [announcement.get("display_name", announcement.get("item_id", "Legendary")), announcement.get("recipient_character_id", "a nearby hunter")])
+
+func _on_service_purchased(service_id: String, updated_journey: Dictionary, _updated_equipment: Dictionary) -> void:
+	_show_journey_status(updated_journey)
+	hud.show_status("Gold service committed: %s." % service_id)
+
+func _on_refinement_quote_received(quote: Dictionary) -> void:
+	if quote.get("accepted") != true:
+		hud.show_status("Refinement unavailable: %s" % quote.get("reason", "unavailable"))
+		return
+	refinement_item_id = str(quote.get("item_id", ""))
+	refinement_consent_pending = true
+	hud.show_status("Refine %s +%d→+%d for %d Gold? Success %.0f%%; failure destroys item: %s. Press Y to consent." % [refinement_item_id, int(quote.get("from_level", 0)), int(quote.get("to_level", 0)), int(quote.get("gold_cost", 0)), float(quote.get("success_chance", 0.0)) * 100.0, str(quote.get("destroys_on_failure", false))])
+
+func _on_refinement_resolved(result: Dictionary) -> void:
+	refinement_consent_pending = false
+	_show_journey_status(result.get("journey_state", {}))
+	if result.get("destroyed", false):
+		hud.show_status("Refinement failed: %s was destroyed after spending %d Gold." % [result.get("item_id", "item"), int(result.get("gold_spent", 0))])
+	else:
+		hud.show_status("Refinement %s: +%d→+%d; %d Gold spent." % ["succeeded" if result.get("succeeded", false) else "failed", int(result.get("from_level", 0)), int(result.get("to_level", 0)), int(result.get("gold_spent", 0))])
 
 func _on_skill_access_updated(learned: Array, available: Array, books: Array) -> void:
 	pending_skill_books = books.duplicate(true)
@@ -175,6 +201,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		map_admitted = false
 		map_admission_client.request_map_admission("request_reattachment_or_recovery", _admission_request())
 		hud.show_status("Requesting Reattachment or Recovery Admission.")
+		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_L:
 		if pending_skill_books.is_empty():
 			hud.show_status("No Skill Book is ready to learn.")
@@ -199,6 +226,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		online_map_client.confirm_reset()
 		hud.show_status("Confirming Reset with the Map Host...")
 		return
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_Y and refinement_consent_pending:
+		online_map_client.refine_equipment(refinement_item_id, true)
+		hud.show_status("Submitting the consented refinement attempt...")
+		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode >= KEY_F1 and event.keycode <= KEY_F12:
 		_enter_available_hotspot(event.keycode - KEY_F1)
 		return
@@ -210,6 +241,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_H:
 		online_map_client.return_to_hub()
+		return
+	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode == KEY_V:
+		var equipped_item_id := str(online_map_client.equipment.get("equipped_item_ids", {}).get("weapon", ""))
+		if equipped_item_id.is_empty() and not online_map_client.equipment.get("inventory", []).is_empty():
+			equipped_item_id = str(online_map_client.equipment.inventory[0])
+		if equipped_item_id.is_empty():
+			hud.show_status("No equipment instance is ready for refinement.")
+		else:
+			online_map_client.inspect_refinement(equipped_item_id)
 		return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.keycode >= KEY_6 and event.keycode <= KEY_8:
 		online_map_client.use_potion(["potion.small", "potion.medium", "potion.large"][event.keycode - KEY_6])

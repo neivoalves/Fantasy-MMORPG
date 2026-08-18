@@ -5,6 +5,33 @@ var PROHIBITED_CHARACTER_NAME_TERMS = ["hateword"];
 var MAP_ADMISSION_TICKET_TTL_MILLIS = 60 * 1000;
 var MAP_AUTHORITY_LEASE_TTL_MILLIS = 60 * 1000;
 var COMPATIBILITY_SURFACES = ["protocol", "interface", "schema", "simulation", "server_content", "display"];
+// GENERATED from game/content/packages/phase_0_combat.json; keyed by immutable package identity.
+// Regenerate this registry with infrastructure/nakama/scripts/generate_economy_registry.mjs.
+var ECONOMY_REGISTRY = {
+  "package.phase_0.combat.v8:274b0d8fa50786a2dff7e920e78a0f1bee8442bd7fe61107cbb924f0942352e1": {
+    services: [
+      { id: "service.starter_fallback", display_name: "Starter Fallback", kind: "starter_fallback", npc_id: "npc.aurevia.armorer", gold_cost: 25 },
+      { id: "service.potion.small", display_name: "Small Potion", kind: "potion", potion_id: "potion.small", npc_id: "npc.aurevia.apothecary", gold_cost: 10 },
+      { id: "service.potion.medium", display_name: "Medium Potion", kind: "potion", potion_id: "potion.medium", npc_id: "npc.aurevia.apothecary", gold_cost: 24 },
+      { id: "service.potion.large", display_name: "Large Potion", kind: "potion", potion_id: "potion.large", npc_id: "npc.aurevia.apothecary", gold_cost: 52 }
+    ],
+    refinement: {
+      npc_id: "npc.tenebris.refiner",
+      map_id: "map.tenebris",
+      hub_id: "tenebris.primary_hub",
+      max_level: 15,
+      destruction_from_level: 10,
+      protection_consumable_available: false,
+      attempts: [
+        { from_level: 10, to_level: 11, gold_cost: 100, success_chance: 0.5, destroys_on_failure: true },
+        { from_level: 11, to_level: 12, gold_cost: 150, success_chance: 0.4, destroys_on_failure: false },
+        { from_level: 12, to_level: 13, gold_cost: 225, success_chance: 0.3, destroys_on_failure: false },
+        { from_level: 13, to_level: 14, gold_cost: 325, success_chance: 0.2, destroys_on_failure: false },
+        { from_level: 14, to_level: 15, gold_cost: 450, success_chance: 0.1, destroys_on_failure: false }
+      ]
+    }
+  }
+};
 var TerritoryAllowlist = {
   approvedTerritories: ["DE"],
   includes: function (territory) {
@@ -89,6 +116,10 @@ function mapAuthorityRpc(ctx, logger, nk, payload) {
       return recordGroundDropPickup(nk, request);
     case "equip_equipment":
       return equipEquipment(nk, request);
+    case "purchase_service":
+      return purchaseService(nk, request);
+    case "refine_equipment":
+      return refineEquipment(nk, request);
     default:
       return rejected("action_unavailable");
   }
@@ -331,7 +362,8 @@ function createCharacter(ctx, nk, request) {
     skill_book_ids: [],
     skill_book_records: [],
     equipment_inventory: [],
-    equipped_item_ids: {}
+    equipped_item_ids: {},
+    equipment_refinement_levels: {}
   };
   var directoryRecords = nk.storageRead([serverKey("character_directory_index", "active")]);
   var characterIds = directoryRecords.length === 1 ? directoryRecords[0].value.character_ids : [];
@@ -503,7 +535,7 @@ function requestReattachmentOrRecovery(ctx, nk, request) {
 }
 
 function registerMapInstance(ctx, nk, request) {
-  if (typeof request.instance_id !== "string" || typeof request.map_id !== "string" || typeof request.primary_hub !== "string" || typeof request.gameplay_endpoint !== "string" || typeof request.content_package_id !== "string" || typeof request.content_package_digest !== "string" || !/^[a-f0-9]{64}$/.test(request.content_package_digest) || typeof request.authority_generation !== "number" || request.authority_generation < 1 || !validCompatibility(request.compatibility) || !validClassCatalog(request.class_catalog) || !validResetConfig(request.reset_config) || !matchesActiveContentPackage(ctx, nk, request)) {
+  if (typeof request.instance_id !== "string" || typeof request.map_id !== "string" || typeof request.primary_hub !== "string" || typeof request.gameplay_endpoint !== "string" || typeof request.content_package_id !== "string" || typeof request.content_package_digest !== "string" || !/^[a-f0-9]{64}$/.test(request.content_package_digest) || typeof request.authority_generation !== "number" || request.authority_generation < 1 || !validCompatibility(request.compatibility) || !validClassCatalog(request.class_catalog) || !validResetConfig(request.reset_config) || !matchesActiveContentPackage(ctx, nk, request) || !sameEconomyConfig(request.content_package_id, request.content_package_digest, request.economy_config)) {
     return rejected("instance_invalid");
   }
   var instanceRecords = nk.storageRead([serverKey("map_instances", request.instance_id)]);
@@ -521,6 +553,7 @@ function registerMapInstance(ctx, nk, request) {
     class_catalog: request.class_catalog,
     equipment_catalog: request.equipment_catalog || [],
     reset_config: request.reset_config,
+    economy_config: request.economy_config,
     authority_generation: request.authority_generation,
     compatibility: request.compatibility,
     lifecycle: "Available",
@@ -944,7 +977,7 @@ function resetCharacter(nk, request) {
   }
   character.reset_count = Number(character.reset_count || 0) + 1;
   character.permanent_starting_attribute_points = Number(character.permanent_starting_attribute_points || 0) + resetConfig.permanent_starting_attribute_points;
-  var result = accepted({ character_id: character.character_id, reset_count: character.reset_count, permanent_starting_attribute_points: character.permanent_starting_attribute_points, journey_state: character.journey_state, learned_skill_ids: character.learned_skill_ids, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids });
+  var result = accepted({ character_id: character.character_id, reset_count: character.reset_count, permanent_starting_attribute_points: character.permanent_starting_attribute_points, journey_state: character.journey_state, learned_skill_ids: character.learned_skill_ids, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids, equipment_refinement_levels: character.equipment_refinement_levels });
   try {
     nk.storageWrite([userWrite("characters", character.character_id, sessions[0].value.account_id, character, records[0].version), serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "reset_character", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")]);
   } catch (error) {
@@ -1037,7 +1070,7 @@ function recordGroundDropPickup(nk, request) {
     return rejected("ground_drop_pickup_invalid");
   }
   character.journey_state = durableState;
-  var result = accepted({ character_id: character.character_id, drop_id: drop.drop_id, journey_state: durableState, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids });
+  var result = accepted({ character_id: character.character_id, drop_id: drop.drop_id, journey_state: durableState, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids, equipment_refinement_levels: character.equipment_refinement_levels });
   try {
     nk.storageWrite([
       userWrite("characters", character.character_id, accountId, character, records[0].version),
@@ -1074,11 +1107,151 @@ function equipEquipment(nk, request) {
     return rejected("equipment_unavailable");
   }
   character.equipped_item_ids[item.slot] = request.item_id;
-  var result = accepted({ character_id: character.character_id, item_id: request.item_id, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids });
+  var result = accepted({ character_id: character.character_id, item_id: request.item_id, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids, equipment_refinement_levels: character.equipment_refinement_levels });
   try {
     nk.storageWrite([
       userWrite("characters", character.character_id, accountId, character, records[0].version),
       serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "equip_equipment", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")
+    ]);
+  } catch (error) {
+    return rejected("durable_receipt_unavailable");
+  }
+  return result;
+}
+
+function purchaseService(nk, request) {
+  if (!validOperationRequest(request) || typeof request.character_id !== "string" || typeof request.service_id !== "string" || typeof request.expected_character_version !== "string") {
+    return rejected("service_request_invalid");
+  }
+  var prior = readOperationReceipt(nk, request.operation_id);
+  if (prior !== null) {
+    return prior.command === "purchase_service" ? JSON.stringify(prior.result) : rejected("durable_operation_conflict");
+  }
+  var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
+  if (sessions.length !== 1 || sessions[0].value.state !== "Admitted" || sessions[0].value.live_admission === undefined || sessions[0].value.live_admission.instance_id !== request.instance_id || sessions[0].value.live_admission.authority_generation !== request.authority_generation) {
+    return rejected("gameplay_session_unavailable");
+  }
+  var accountId = sessions[0].value.account_id;
+  var records = nk.storageRead([{ collection: "characters", key: request.character_id, userId: accountId }]);
+  var instanceRecord = readMapInstanceRecord(nk, request.instance_id);
+  if (records.length !== 1 || instanceRecord === null || records[0].version !== request.expected_character_version) {
+    return rejected(records.length === 1 ? "character_state_changed" : "character_unavailable");
+  }
+  function terminal(result) {
+    try {
+      nk.storageWrite([serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "purchase_service", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")]);
+      return result;
+    } catch (error) {
+      return rejected("durable_receipt_unavailable");
+    }
+  }
+  var economy = instanceRecord.value.economy_config || {};
+  var services = Array.isArray(economy.services) ? economy.services : [];
+  var service = services.filter(function (entry) { return entry !== null && typeof entry === "object" && entry.id === request.service_id; })[0] || null;
+  if (service === null || typeof service.gold_cost !== "number" || service.gold_cost < 0) {
+    return terminal(rejected("service_unavailable"));
+  }
+  var character = ensureCharacterEquipmentState(records[0].value);
+  var journeyState = normalizeJourneyCheckpoint(character.journey_state);
+  if (journeyState === null) {
+    return terminal(rejected("journey_state_unavailable"));
+  }
+  if (journeyState.gold < service.gold_cost) {
+    return terminal(rejected("gold_required"));
+  }
+  if (service.kind === "potion") {
+    if (typeof service.potion_id !== "string") {
+      return terminal(rejected("service_unavailable"));
+    }
+    journeyState.potion_inventory[service.potion_id] = Number(journeyState.potion_inventory[service.potion_id] || 0) + 1;
+  } else if (service.kind === "starter_fallback") {
+    var starter = (instanceRecord.value.equipment_catalog || []).filter(function (item) {
+      return item !== null && typeof item === "object" && typeof item.id === "string" && typeof item.class_id === "string" && item.class_id === ("class." + String(character.character_class).toLowerCase()) && item.rarity !== "Legendary";
+    })[0] || null;
+    if (starter === null || character.equipment_inventory.indexOf(starter.id) !== -1) {
+      return terminal(rejected("starter_fallback_unavailable"));
+    }
+    character.equipment_inventory.push(starter.id);
+  } else {
+    return terminal(rejected("service_unavailable"));
+  }
+  journeyState.gold -= Number(service.gold_cost);
+  character.journey_state = journeyState;
+  var result = accepted({ character_id: character.character_id, service_id: request.service_id, gold_spent: Number(service.gold_cost), journey_state: journeyState, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids, equipment_refinement_levels: character.equipment_refinement_levels });
+  try {
+    nk.storageWrite([
+      userWrite("characters", character.character_id, accountId, character, records[0].version),
+      serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "purchase_service", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")
+    ]);
+  } catch (error) {
+    return rejected("durable_receipt_unavailable");
+  }
+  return result;
+}
+
+function refineEquipment(nk, request) {
+  if (!validOperationRequest(request) || typeof request.character_id !== "string" || typeof request.item_id !== "string" || typeof request.expected_character_version !== "string" || typeof request.npc_id !== "string" || request.consent !== true) {
+    return rejected(request.consent === true ? "refinement_request_invalid" : "refinement_consent_required");
+  }
+  var prior = readOperationReceipt(nk, request.operation_id);
+  if (prior !== null) {
+    return prior.command === "refine_equipment" ? JSON.stringify(prior.result) : rejected("durable_operation_conflict");
+  }
+  var sessions = nk.storageRead([serverKey("gameplay_sessions_by_character", request.character_id)]);
+  if (sessions.length !== 1 || sessions[0].value.state !== "Admitted" || sessions[0].value.live_admission === undefined || sessions[0].value.live_admission.instance_id !== request.instance_id || sessions[0].value.live_admission.authority_generation !== request.authority_generation) {
+    return rejected("gameplay_session_unavailable");
+  }
+  var accountId = sessions[0].value.account_id;
+  var records = nk.storageRead([{ collection: "characters", key: request.character_id, userId: accountId }]);
+  var instanceRecord = readMapInstanceRecord(nk, request.instance_id);
+  if (records.length !== 1 || instanceRecord === null || records[0].version !== request.expected_character_version) {
+    return rejected(records.length === 1 ? "character_state_changed" : "character_unavailable");
+  }
+  function terminal(result) {
+    try {
+      nk.storageWrite([serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "refine_equipment", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")]);
+      return result;
+    } catch (error) {
+      return rejected("durable_receipt_unavailable");
+    }
+  }
+  var character = ensureCharacterEquipmentState(records[0].value);
+  var item = equipmentCatalogEntry(instanceRecord.value.equipment_catalog || [], request.item_id);
+  if (item === null || character.equipment_inventory.indexOf(request.item_id) === -1) {
+    return terminal(rejected("equipment_unavailable"));
+  }
+  var economy = instanceRecord.value.economy_config || {};
+  var refinement = economy.refinement || {};
+  if (request.npc_id !== refinement.npc_id) return terminal(rejected("refinement_npc_required"));
+  var currentLevel = Number(character.equipment_refinement_levels[request.item_id] || 0);
+  var maxLevel = Number(refinement.max_level || 15);
+  if (!Number.isInteger(currentLevel) || currentLevel < 0 || currentLevel >= maxLevel) {
+    return terminal(rejected("refinement_maximum"));
+  }
+  var attempt = { from_level: currentLevel, to_level: currentLevel + 1, gold_cost: 0, success_chance: 1, destroys_on_failure: false };
+  (Array.isArray(refinement.attempts) ? refinement.attempts : []).forEach(function (candidate) {
+    if (Number(candidate.from_level) === currentLevel) attempt = candidate;
+  });
+  var journeyState = normalizeJourneyCheckpoint(character.journey_state);
+  if (journeyState === null) return terminal(rejected("journey_state_unavailable"));
+  if (journeyState.gold < Number(attempt.gold_cost)) return terminal(rejected("gold_required"));
+  var roll = parseInt(nk.sha256Hash(nk.uuidv4() + ":" + request.item_id).slice(0, 8), 16) / 4294967295;
+  var succeeded = roll < Number(attempt.success_chance);
+  var destroyed = !succeeded && attempt.destroys_on_failure === true;
+  journeyState.gold -= Number(attempt.gold_cost);
+  character.journey_state = journeyState;
+  if (destroyed) {
+    character.equipment_inventory = character.equipment_inventory.filter(function (itemId) { return itemId !== request.item_id; });
+    delete character.equipment_refinement_levels[request.item_id];
+    Object.keys(character.equipped_item_ids).forEach(function (slot) { if (character.equipped_item_ids[slot] === request.item_id) delete character.equipped_item_ids[slot]; });
+  } else if (succeeded) {
+    character.equipment_refinement_levels[request.item_id] = Number(attempt.to_level);
+  }
+  var result = accepted({ character_id: character.character_id, item_id: request.item_id, from_level: currentLevel, to_level: Number(attempt.to_level), succeeded: succeeded, destroyed: destroyed, gold_spent: Number(attempt.gold_cost), journey_state: journeyState, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids, equipment_refinement_levels: character.equipment_refinement_levels });
+  try {
+    nk.storageWrite([
+      userWrite("characters", character.character_id, accountId, character, records[0].version),
+      serverWrite("durable_operation_receipts", request.operation_id, { operation_id: request.operation_id, command: "refine_equipment", result: JSON.parse(result), instance_id: request.instance_id, authority_generation: request.authority_generation, expected_character_version: request.expected_character_version, completed_at: Date.now() }, "*")
     ]);
   } catch (error) {
     return rejected("durable_receipt_unavailable");
@@ -1172,7 +1345,7 @@ function refreshCharacterState(nk, request) {
     return rejected("character_unavailable");
   }
   var character = ensureCharacterEquipmentState(records[0].value);
-  return accepted({ character_id: character.character_id, journey_state: character.journey_state || {}, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids, character_state_version: records[0].version });
+  return accepted({ character_id: character.character_id, journey_state: character.journey_state || {}, equipment_inventory: character.equipment_inventory, equipped_item_ids: character.equipped_item_ids, equipment_refinement_levels: character.equipment_refinement_levels, character_state_version: records[0].version });
 }
 
 function validOperationRequest(request) {
@@ -1377,6 +1550,7 @@ function admissionResult(session, ticket, character, characterVersion) {
     permanent_starting_attribute_points: character.permanent_starting_attribute_points || 0,
     equipment_inventory: character.equipment_inventory || [],
     equipped_item_ids: character.equipped_item_ids || {},
+    equipment_refinement_levels: character.equipment_refinement_levels || {},
     journey_state: character.journey_state || {},
     character_state_version: characterVersion
   };
@@ -1465,6 +1639,21 @@ function sameCompatibility(left, right) {
     }
   }
   return true;
+}
+
+function canonicalValue(value) {
+  if (Array.isArray(value)) return value.map(canonicalValue);
+  if (value !== null && typeof value === "object") {
+    var result = {};
+    Object.keys(value).sort().forEach(function (key) { result[key] = canonicalValue(value[key]); });
+    return result;
+  }
+  return value;
+}
+
+function sameEconomyConfig(packageId, digest, value) {
+  var approved = ECONOMY_REGISTRY[String(packageId) + ":" + String(digest)];
+  return approved !== undefined && value !== null && typeof value === "object" && JSON.stringify(canonicalValue(value)) === JSON.stringify(canonicalValue(approved));
 }
 
 function activeContentIdentity(ctx, nk) {
@@ -1634,6 +1823,9 @@ function ensureCharacterEquipmentState(character) {
   }
   if (character.equipped_item_ids === null || typeof character.equipped_item_ids !== "object" || Array.isArray(character.equipped_item_ids)) {
     character.equipped_item_ids = {};
+  }
+  if (character.equipment_refinement_levels === null || typeof character.equipment_refinement_levels !== "object" || Array.isArray(character.equipment_refinement_levels)) {
+    character.equipment_refinement_levels = {};
   }
   return character;
 }

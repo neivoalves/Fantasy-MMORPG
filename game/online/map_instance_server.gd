@@ -141,6 +141,15 @@ func _handle_client_message(peer_id: int, message: Dictionary) -> void:
 	if message.get("type") == "equip_equipment":
 		_equip_equipment(peer_id, str(message.get("item_id", "")), str(message.get("operation_id", "")))
 		return
+	if message.get("type") == "purchase_service":
+		_purchase_service(peer_id, str(message.get("service_id", "")), str(message.get("operation_id", "")))
+		return
+	if message.get("type") == "inspect_refinement":
+		_inspect_refinement(peer_id, str(message.get("item_id", "")))
+		return
+	if message.get("type") == "refine_equipment":
+		_refine_equipment(peer_id, str(message.get("item_id", "")), str(message.get("operation_id", "")), message.get("consent", false) == true)
+		return
 	if message.get("type") == "journey_action":
 		if not combat.peer_character_ids.has(peer_id):
 			_send(peer_id, {"type": "journey_rejected", "reason": "not_admitted"})
@@ -386,7 +395,7 @@ func _pickup_ground_drop(peer_id: int, operation_id: String) -> void:
 		_send(peer_id, {"type": "pickup_rejected", "reason": "operation_id_required"})
 		return
 	var character_id: String = combat.peer_character_ids[peer_id]
-	var receipt_key := "%s:%s" % [character_id, operation_id]
+	var receipt_key := "equipment:%s:%s" % [character_id, operation_id]
 	if pickup_action_receipts.has(receipt_key):
 		_send(peer_id, pickup_action_receipts[receipt_key])
 		return
@@ -427,7 +436,7 @@ func _record_reserved_ground_drop_pickup(peer_id: int, character_id: String, dro
 		pickup_action_receipts[receipt_key] = mismatch
 		_send(peer_id, mismatch)
 		return
-	var applied := combat.apply_durable_pickup(character_id, drop.drop_id, result.get("journey_state", combat.journey.durable_state(character_id)), result.get("equipment_inventory", []), result.get("equipped_item_ids", {}))
+	var applied := combat.apply_durable_pickup(character_id, drop.drop_id, result.get("journey_state", combat.journey.durable_state(character_id)), result.get("equipment_inventory", []), result.get("equipped_item_ids", {}), result.get("equipment_refinement_levels", {}))
 	if applied.get("accepted") != true:
 		pending_pickup_operations.erase(receipt_key)
 		_send(peer_id, {"type": "pickup_rejected", "reason": applied.get("reason", "pickup_unavailable")})
@@ -465,7 +474,7 @@ func _equip_equipment(peer_id: int, item_id: String, operation_id: String) -> vo
 		_send(peer_id, {"type": "equipment_rejected", "reason": "equipment_request_invalid"})
 		return
 	var character_id: String = combat.peer_character_ids[peer_id]
-	var receipt_key := "%s:%s" % [character_id, operation_id]
+	var receipt_key := "equipment:%s:%s" % [character_id, operation_id]
 	if equipment_action_receipts.has(receipt_key):
 		_send(peer_id, equipment_action_receipts[receipt_key])
 		return
@@ -484,6 +493,87 @@ func _equip_equipment(peer_id: int, item_id: String, operation_id: String) -> vo
 	var equipped := {"type": "equipment_equipped", "equipment": updated.equipment, "character_state_version": journey_state_versions[character_id]}
 	equipment_action_receipts[receipt_key] = equipped
 	_send(peer_id, equipped)
+
+func _purchase_service(peer_id: int, service_id: String, operation_id: String) -> void:
+	if not combat.peer_character_ids.has(peer_id):
+		_send(peer_id, {"type": "service_rejected", "reason": "not_admitted"})
+		return
+	if service_id.is_empty() or operation_id.is_empty():
+		_send(peer_id, {"type": "service_rejected", "service_id": service_id, "reason": "service_request_invalid"})
+		return
+	var character_id: String = combat.peer_character_ids[peer_id]
+	var receipt_key := "service:%s:%s" % [character_id, operation_id]
+	if equipment_action_receipts.has(receipt_key):
+		_send(peer_id, equipment_action_receipts[receipt_key])
+		return
+	var result: Dictionary = await authority_gateway.purchase_service(character_id, service_id, operation_id, journey_state_versions.get(character_id, ""))
+	if result.get("accepted") != true:
+		if combat.authority_active and ["character_state_changed", "nakama_unavailable", "durable_receipt_unavailable"].has(str(result.get("reason", ""))):
+			if str(result.get("reason", "")) == "character_state_changed":
+				journey_state_versions[character_id] = await _refresh_character_version(character_id)
+			else:
+				await get_tree().create_timer(1.0).timeout
+			_purchase_service(peer_id, service_id, operation_id)
+			return
+		var rejection := {"type": "service_rejected", "service_id": service_id, "reason": result.get("reason", "service_unavailable")}
+		equipment_action_receipts[receipt_key] = rejection
+		_send(peer_id, rejection)
+		return
+	var applied := combat.apply_durable_service(character_id, result)
+	if applied.get("accepted") != true:
+		_send(peer_id, {"type": "service_rejected", "service_id": service_id, "reason": applied.get("reason", "service_unavailable")})
+		return
+	journey_state_versions[character_id] = await _refresh_character_version(character_id)
+	var purchased := {"type": "service_purchased", "service_id": service_id, "journey_state": applied.journey_state, "equipment": applied.equipment, "character_state_version": journey_state_versions[character_id]}
+	equipment_action_receipts[receipt_key] = purchased
+	_send(peer_id, purchased)
+
+func _inspect_refinement(peer_id: int, item_id: String) -> void:
+	if not combat.peer_character_ids.has(peer_id):
+		_send(peer_id, {"type": "refinement_rejected", "reason": "not_admitted"})
+		return
+	var quote := combat.refinement_quote(combat.peer_character_ids[peer_id], item_id)
+	_send(peer_id, {"type": "refinement_quote", "quote": quote})
+
+func _refine_equipment(peer_id: int, item_id: String, operation_id: String, consent: bool) -> void:
+	if not combat.peer_character_ids.has(peer_id):
+		_send(peer_id, {"type": "refinement_rejected", "reason": "not_admitted"})
+		return
+	if item_id.is_empty() or operation_id.is_empty() or not consent:
+		_send(peer_id, {"type": "refinement_rejected", "item_id": item_id, "reason": "refinement_consent_required"})
+		return
+	var character_id: String = combat.peer_character_ids[peer_id]
+	var receipt_key := "refinement:%s:%s" % [character_id, operation_id]
+	if equipment_action_receipts.has(receipt_key):
+		_send(peer_id, equipment_action_receipts[receipt_key])
+		return
+	var quote := combat.refinement_quote(character_id, item_id)
+	if quote.get("accepted") != true:
+		var quote_rejection := {"type": "refinement_rejected", "item_id": item_id, "reason": quote.get("reason", "refinement_unavailable")}
+		equipment_action_receipts[receipt_key] = quote_rejection
+		_send(peer_id, quote_rejection)
+		return
+	var result: Dictionary = await authority_gateway.refine_equipment(character_id, item_id, operation_id, journey_state_versions.get(character_id, ""), consent, str(quote.get("npc_id", "")))
+	if result.get("accepted") != true:
+		if combat.authority_active and ["character_state_changed", "nakama_unavailable", "durable_receipt_unavailable"].has(str(result.get("reason", ""))):
+			if str(result.get("reason", "")) == "character_state_changed":
+				journey_state_versions[character_id] = await _refresh_character_version(character_id)
+			else:
+				await get_tree().create_timer(1.0).timeout
+			_refine_equipment(peer_id, item_id, operation_id, consent)
+			return
+		var rejection := {"type": "refinement_rejected", "item_id": item_id, "reason": result.get("reason", "refinement_unavailable")}
+		equipment_action_receipts[receipt_key] = rejection
+		_send(peer_id, rejection)
+		return
+	var applied := combat.apply_durable_service(character_id, result)
+	if applied.get("accepted") != true:
+		_send(peer_id, {"type": "refinement_rejected", "item_id": item_id, "reason": applied.get("reason", "refinement_unavailable")})
+		return
+	journey_state_versions[character_id] = await _refresh_character_version(character_id)
+	var resolved := {"type": "refinement_resolved", "item_id": item_id, "from_level": result.get("from_level", 0), "to_level": result.get("to_level", 0), "succeeded": result.get("succeeded", false), "destroyed": result.get("destroyed", false), "gold_spent": result.get("gold_spent", 0), "journey_state": applied.journey_state, "equipment": applied.equipment, "character_state_version": journey_state_versions[character_id]}
+	equipment_action_receipts[receipt_key] = resolved
+	_send(peer_id, resolved)
 
 func _refresh_character_version(character_id: String) -> String:
 	while combat.authority_active:
@@ -539,7 +629,8 @@ func _configure_combat() -> Dictionary:
 		"trait_definitions": package.definitions.traits,
 		"monster_definitions": package.definitions.monsters,
 		"equipment_definitions": package.definitions.equipment,
-		"journey_definitions": package.definitions.get("journey", {})
+		"journey_definitions": package.definitions.get("journey", {}),
+		"economy_definitions": package.definitions.get("journey", {}).get("economy", {})
 	})
 	return {
 		"accepted": true,
@@ -548,7 +639,8 @@ func _configure_combat() -> Dictionary:
 		"digest": admission.authoritative.digest,
 		"class_catalog": _class_catalog(package),
 		"equipment_catalog": package.definitions.equipment,
-		"reset_config": package.definitions.journey.reset
+		"reset_config": package.definitions.journey.reset,
+		"economy_config": package.definitions.journey.get("economy", {})
 	}
 
 func _class_catalog(package: Dictionary) -> Array:

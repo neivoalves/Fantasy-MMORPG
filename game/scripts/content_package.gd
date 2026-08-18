@@ -150,6 +150,9 @@ static func _validate(document: Dictionary, runtime_simulation: String) -> Strin
 		var journey_error := _validate_journey(document.journey, identities_by_group["monsters"])
 		if not journey_error.is_empty():
 			return journey_error
+		var economy_error := _validate_economy(document.journey.get("economy", {}))
+		if not economy_error.is_empty():
+			return economy_error
 	for skill_definition in document.skills:
 		if not _has_fields(skill_definition, ["kind", "targeting", "effect", "damage", "range", "cooldown_seconds", "mana_cost", "energy_required"]):
 			return "Every Skill requires its kind, targeting, effect, combat values, Mana, and Energy."
@@ -282,6 +285,31 @@ static func _validate_journey(journey: Variant, monster_ids: Dictionary) -> Stri
 		potion_tiers[int(potion.tier)] = true
 	if potion_tiers.size() != 3 or not potion_tiers.has(1) or not potion_tiers.has(2) or not potion_tiers.has(3):
 		return "Journey requires exactly three potion tiers."
+	return ""
+
+static func _validate_economy(economy: Variant) -> String:
+	if not (economy is Dictionary) or not (economy.has("services") and economy.has("refinement")):
+		return "Journey economy requires approved services and Refinement rules."
+	if not (economy.services is Array) or economy.services.is_empty():
+		return "Journey economy requires at least one approved service."
+	var service_ids := {}
+	for service in economy.services:
+		if not (service is Dictionary) or not service.has_all(["id", "display_name", "kind", "npc_id", "gold_cost"]) or not _is_definition_id(service.id) or not _is_definition_id(service.npc_id) or service_ids.has(service.id) or service.kind not in ["starter_fallback", "potion"] or not _is_nonnegative_number(service.gold_cost):
+			return "Approved Gold services require stable NPC, price, and kind identities."
+		if service.kind == "potion" and (not service.has("potion_id") or not _is_definition_id(service.potion_id)):
+			return "Potion services require a stable Potion identity."
+		service_ids[service.id] = true
+	if not economy.services.any(func(service): return service.kind == "starter_fallback"):
+		return "Approved Gold services require a starter fallback."
+	var refinement: Dictionary = economy.refinement
+	if not refinement.has_all(["npc_id", "map_id", "hub_id", "max_level", "destruction_from_level", "protection_consumable_available", "attempts"]) or not _is_definition_id(refinement.npc_id) or not _is_definition_id(refinement.map_id) or not _is_definition_id(refinement.hub_id) or not _is_positive_number(refinement.max_level) or int(refinement.destruction_from_level) < 1 or refinement.protection_consumable_available != false or not (refinement.attempts is Array):
+		return "Refinement rules require a dedicated NPC, cap, destruction boundary, and no protection consumable."
+	for attempt in refinement.attempts:
+		if not (attempt is Dictionary) or not attempt.has_all(["from_level", "to_level", "gold_cost", "success_chance", "destroys_on_failure"]) or int(attempt.to_level) != int(attempt.from_level) + 1 or not _is_nonnegative_number(attempt.gold_cost) or not _is_number(attempt.success_chance) or float(attempt.success_chance) <= 0 or float(attempt.success_chance) > 1:
+			return "Refinement attempts require adjacent levels, fees, and bounded success chances."
+	var destruction_attempts: Array = refinement.attempts.filter(func(attempt): return int(attempt.from_level) == int(refinement.destruction_from_level))
+	if destruction_attempts.size() != 1 or destruction_attempts[0].destroys_on_failure != true or int(destruction_attempts[0].gold_cost) <= 0:
+		return "The approved destruction boundary requires a paid destructive +10 to +11 attempt."
 	return ""
 
 static func _journey_hotspot_kinds(journey: Dictionary) -> Dictionary:
