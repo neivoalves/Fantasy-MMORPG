@@ -16,6 +16,7 @@ signal journey_updated(journey_state: Dictionary, pack: Dictionary)
 signal journey_rejected(reason: String)
 signal pickup_collected(drop: Dictionary)
 signal equipment_updated(equipment: Dictionary)
+signal legendary_pickup_announced(announcement: Dictionary)
 
 var network_peer := ENetMultiplayerPeer.new()
 var ticket := ""
@@ -210,6 +211,8 @@ func _handle_server_message(message: Dictionary) -> void:
 			equipment = message.get("equipment", equipment)
 			character_state_version = message.get("character_state_version", character_state_version)
 			pickup_collected.emit(message.get("drop", {}))
+		"legendary_pickup_announced":
+			legendary_pickup_announced.emit(message)
 		"equipment_inspected", "equipment_equipped":
 			equipment = message.get("equipment", equipment)
 			character_state_version = message.get("character_state_version", character_state_version)

@@ -438,6 +438,17 @@ func _record_reserved_ground_drop_pickup(peer_id: int, character_id: String, dro
 	var collected := {"type": "pickup_collected", "drop": applied.drop, "journey_state": applied.journey_state, "equipment": applied.equipment, "character_state_version": journey_state_versions[character_id]}
 	pickup_action_receipts[receipt_key] = collected
 	_send(peer_id, collected)
+	if str(drop.get("rarity", "")) == "Legendary":
+		_broadcast({
+			"type": "legendary_pickup_announced",
+			"drop_id": drop.drop_id,
+			"item_id": drop.get("item_id", ""),
+			"display_name": drop.get("display_name", drop.get("item_id", "")),
+			"affixes": drop.get("affixes", []),
+			"visual_id": drop.get("visual_id", ""),
+			"source_kind": drop.get("source_kind", ""),
+			"recipient_character_id": character_id
+		})
 
 func _inspect_equipment(peer_id: int) -> void:
 	if not combat.peer_character_ids.has(peer_id):
@@ -487,6 +498,10 @@ func _refresh_character_version(character_id: String) -> String:
 func _broadcast_interest_snapshots() -> void:
 	for peer_id in combat.peer_character_ids:
 		_send(peer_id, {"type": "snapshot", "snapshot": combat.snapshot_for_peer(peer_id)}, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED)
+
+func _broadcast(message: Dictionary) -> void:
+	for peer_id in combat.peer_character_ids:
+		_send(peer_id, message)
 
 func _send(peer_id: int, message: Dictionary, transfer_mode := MultiplayerPeer.TRANSFER_MODE_RELIABLE) -> void:
 	if network_peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:

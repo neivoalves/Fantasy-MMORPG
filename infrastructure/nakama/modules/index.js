@@ -1026,7 +1026,7 @@ function recordGroundDropPickup(nk, request) {
     durableState.gold += drop.gold;
   } else if (drop.kind === "equipment" && typeof drop.item_id === "string") {
     var item = equipmentCatalogEntry(instanceRecord.value.equipment_catalog || [], drop.item_id);
-    if (item === null || item.class_id !== character.character_class && item.class_id !== "class." + String(character.character_class).toLowerCase()) {
+    if (item === null) {
       return rejected("equipment_unavailable");
     }
     if (character.equipment_inventory.indexOf(drop.item_id) !== -1) {

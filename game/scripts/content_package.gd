@@ -60,7 +60,7 @@ static func admit_document(document: Dictionary, runtime_simulation: String) -> 
 			"traits": _display_definitions(document.traits),
 			"monsters": _display_definitions(document.monsters),
 			"maps": _display_definitions(document.maps),
-			"equipment": _display_definitions(document.equipment),
+			"equipment": _display_equipment_definitions(document.equipment),
 			"journey": _display_journey(document.get("journey", {}))
 		}
 	})
@@ -174,9 +174,26 @@ static func _validate(document: Dictionary, runtime_simulation: String) -> Strin
 	for monster_definition in document.monsters:
 		if not _has_fields(monster_definition, ["maximum_health", "damage"]) or not _is_positive_number(monster_definition.maximum_health) or not _is_positive_number(monster_definition.damage):
 			return "Every monster requires positive Health and damage."
+	var journey_world_band_ids := _journey_world_band_ids(document.get("journey", {}))
+	var elite_legendary_count := 0
+	var boss_legendary_count := 0
 	for equipment_definition in document.equipment:
-		if not _has_fields(equipment_definition, ["class_id", "slot", "damage_bonus"]) or not identities_by_group["classes"].has(equipment_definition.class_id) or equipment_definition.slot != "weapon" or not _is_positive_number(equipment_definition.damage_bonus):
-			return "Every basic equipment definition requires a class-scoped weapon benefit."
+		if not _has_fields(equipment_definition, ["class_id", "slot", "damage_bonus"]) or not identities_by_group["classes"].has(equipment_definition.class_id) or equipment_definition.slot not in ["weapon", "armor", "helm", "ring", "amulet"] or not _is_positive_number(equipment_definition.damage_bonus):
+			return "Every equipment definition requires a class-scoped slot benefit."
+		if equipment_definition.get("rarity", "") != "Legendary":
+			continue
+		if not _has_fields(equipment_definition, ["source_kind", "weight", "affixes", "visual_id"]) or equipment_definition.source_kind not in ["Elite", "Boss"] or not _is_positive_number(equipment_definition.weight) or not (equipment_definition.affixes is Array) or equipment_definition.affixes.size() != 4 or equipment_definition.affixes.any(func(affix): return not (affix is String) or affix.is_empty()) or equipment_definition.affixes.size() != equipment_definition.affixes.duplicate().size() or not _is_definition_id(equipment_definition.visual_id):
+			return "Every Legendary requires a fixed four-Affix package, weight, source, and reusable visual treatment."
+		if equipment_definition.source_kind == "Elite":
+			if not _has_fields(equipment_definition, ["world_band_id"]) or not journey_world_band_ids.has(equipment_definition.world_band_id):
+				return "Every Elite Legendary must name a Journey World Band."
+			elite_legendary_count += 1
+		else:
+			if not _has_fields(equipment_definition, ["boss_hotspot_id"]) or journey_hotspot_kinds.get(equipment_definition.boss_hotspot_id, "") != "Boss Encounter":
+				return "Every Boss Legendary must name a Boss Encounter source."
+			boss_legendary_count += 1
+	if elite_legendary_count != 18 or boss_legendary_count != 6:
+		return "The Weighted Arsenal requires 18 Elite and six Boss Legendary identities."
 	for trait_definition in document.traits:
 		if not _has_fields(trait_definition, ["kind", "effect"]) or trait_definition.kind != "Passive Trait" or not TRAIT_EFFECT_CONTRACTS.has(trait_definition.effect):
 			return "Every trait must be a Passive Trait."
@@ -275,6 +292,13 @@ static func _journey_hotspot_kinds(journey: Dictionary) -> Dictionary:
 				kinds[hotspot.get("id", "")] = hotspot.get("kind", "")
 	return kinds
 
+static func _journey_world_band_ids(journey: Dictionary) -> Dictionary:
+	var ids := {}
+	for map_definition in journey.get("maps", []):
+		for band in map_definition.get("world_bands", []):
+			ids[band.get("id", "")] = true
+	return ids
+
 static func _has_fields(definition: Dictionary, fields: Array) -> bool:
 	for field in fields:
 		if not definition.has(field):
@@ -300,6 +324,22 @@ static func _display_definitions(definitions: Array) -> Array:
 	var display_definitions: Array = []
 	for definition in definitions:
 		display_definitions.append({"id": definition.id, "display_name": definition.display_name})
+	return display_definitions
+
+static func _display_equipment_definitions(definitions: Array) -> Array:
+	var display_definitions: Array = []
+	for definition in definitions:
+		display_definitions.append({
+			"id": definition.id,
+			"display_name": definition.display_name,
+			"class_id": definition.class_id,
+			"slot": definition.slot,
+			"damage_bonus": definition.damage_bonus,
+			"rarity": definition.get("rarity", "Common"),
+			"affixes": definition.get("affixes", []),
+			"visual_id": definition.get("visual_id", ""),
+			"source_kind": definition.get("source_kind", "")
+		})
 	return display_definitions
 
 static func _display_journey(journey: Dictionary) -> Dictionary:

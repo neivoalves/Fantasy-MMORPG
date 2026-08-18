@@ -123,6 +123,7 @@ func admit(admission: Dictionary, peer_id: int, spawn_position := Vector2(300.0,
 	var journey_state := journey.create_character(character_id, character_maximum_health, maximum_mana, admission.get("journey_state", {}))
 	characters[character_id] = {
 		"character_id": character_id, "class_id": class_id, "position": spawn_position,
+		"build_path": build_path.id,
 		"health": int(journey_state.health), "maximum_health": int(journey_state.maximum_health),
 		"mana": int(journey_state.mana), "maximum_mana": int(journey_state.maximum_mana),
 		"energy": energy, "agility": agility, "melee_reach_bonus": float(build_path.get("melee_reach_bonus", 0)), "incoming_damage_reduction": float(build_path.get("incoming_damage_reduction", 0)),
@@ -326,6 +327,44 @@ func _has_skill_book(character: Dictionary, skill_id: String) -> bool:
 			return true
 	return false
 
+func select_legendary_reward(character_id: String, source_kind: String, source_id: String, selection_seed := 0) -> Dictionary:
+	if not characters.has(character_id):
+		return {}
+	var character: Dictionary = characters[character_id]
+	var candidates: Array = []
+	for item in equipment_definitions.values():
+		if item.get("rarity", "") != "Legendary" or item.get("source_kind", "") != source_kind:
+			continue
+		candidates.append(item)
+	if candidates.is_empty():
+		return {}
+	var weighted_candidates: Array = []
+	var total_weight := 0
+	var build_path := str(character.get("build_path", ""))
+	var class_id := str(character.get("class_id", ""))
+	for item in candidates:
+		var class_weight := 9 if str(item.get("class_id", "")) == class_id else 1
+		var relevance_weight := int(round(float(item.get("relevance_weights", {}).get(build_path, 1.0)) * 100.0))
+		var slot_weight := 150 if not character.get("equipped_item_ids", {}).has(str(item.get("slot", ""))) else 75
+		var source_match_weight := 2 if ((source_kind == "Elite" and str(item.get("world_band_id", "")) == source_id) or (source_kind == "Boss" and str(item.get("boss_hotspot_id", "")) == source_id)) else 1
+		var weight := maxi(1, int(item.get("weight", 1)) * source_match_weight * class_weight * maxi(1, relevance_weight) * slot_weight)
+		weighted_candidates.append({"item": item, "weight": weight})
+		total_weight += weight
+	var roll := selection_seed
+	if roll < 0:
+		roll = abs(("%s:%s:%s:%s" % [character_id, source_kind, source_id, tick]).hash())
+	else:
+		roll = abs(selection_seed * 1103515245 + 12345)
+	var target := posmod(roll, maxi(1, total_weight))
+	for weighted in weighted_candidates:
+		target -= int(weighted.weight)
+		if target < 0:
+			var reward: Dictionary = weighted.item.duplicate(true)
+			reward["selection_source"] = source_kind
+			reward["recipient_character_id"] = character_id
+			return reward
+	return weighted_candidates.back().item.duplicate(true)
+
 func living_monster_count() -> int:
 	var count := 0
 	for monster in monsters.values():
@@ -340,7 +379,7 @@ func enter_hotspot(character_id: String, hotspot_id: String) -> Dictionary:
 	var monster_definition: Dictionary = {} if use_monster_stat_overrides else monster_definitions.get(result.pack.get("monster_id", ""), {})
 	var owner_character_id := "" if result.pack.get("kind", "") == "Boss Encounter" else character_id
 	if owner_character_id != "" or not _has_living_public_pack(hotspot_id):
-		_spawn_pack(int(result.pack.pack_size), result.pack.get("spawn_regions", []), hotspot_id, owner_character_id, monster_definition)
+		_spawn_pack(int(result.pack.pack_size), result.pack.get("spawn_regions", []), hotspot_id, owner_character_id, monster_definition, str(result.pack.get("world_band_id", "")), str(result.pack.get("reward_source", "")))
 	_sync_journey_state(characters[character_id], result.journey_state)
 	return {"accepted": true, "journey_state": characters[character_id].journey_state.duplicate(true), "pack": result.pack}
 
@@ -734,7 +773,7 @@ func _nearest_living_character(origin: Vector2) -> Dictionary:
 			nearest_distance = origin.distance_to(character.position)
 	return nearest
 
-func _spawn_pack(pack_size: int, spawn_regions: Array = [], hotspot_id := "", owner_character_id := "", monster_definition: Dictionary = {}) -> void:
+func _spawn_pack(pack_size: int, spawn_regions: Array = [], hotspot_id := "", owner_character_id := "", monster_definition: Dictionary = {}, world_band_id := "", reward_source := "") -> void:
 	var pack_health := int(monster_definition.get("maximum_health", monster_health))
 	var pack_damage := int(monster_definition.get("damage", monster_damage))
 	var public_pack := owner_character_id.is_empty() and not hotspot_id.is_empty()
@@ -750,7 +789,7 @@ func _spawn_pack(pack_size: int, spawn_regions: Array = [], hotspot_id := "", ow
 	if spawn_regions.is_empty():
 		for index in pack_size:
 			var legacy_monster_id := _pack_monster_id(index, legacy_ids, public_pack, hotspot_id, owner_character_id)
-			monsters[legacy_monster_id] = {"monster_id": legacy_monster_id, "position": Vector2(360.0 + (index % 5) * 42.0, 350.0 + (index / 5) * 44.0), "health": pack_health, "maximum_health": pack_health, "damage": pack_damage, "next_attack_tick": 0, "hotspot_id": hotspot_id, "spawn_region_id": "", "owner_character_id": owner_character_id}
+			monsters[legacy_monster_id] = {"monster_id": legacy_monster_id, "position": Vector2(360.0 + (index % 5) * 42.0, 350.0 + (index / 5) * 44.0), "health": pack_health, "maximum_health": pack_health, "damage": pack_damage, "next_attack_tick": 0, "hotspot_id": hotspot_id, "world_band_id": world_band_id, "reward_source": reward_source, "spawn_region_id": "", "owner_character_id": owner_character_id}
 		return
 	var region: Dictionary = {}
 	if not spawn_regions.is_empty():
@@ -762,7 +801,7 @@ func _spawn_pack(pack_size: int, spawn_regions: Array = [], hotspot_id := "", ow
 		var angle := float(index) / float(maxi(1, pack_size)) * TAU
 		var position := origin + Vector2(cos(angle), sin(angle)) * minf(radius * 0.55, 42.0 + float(index % 3) * 8.0)
 		var monster_id := _pack_monster_id(index, legacy_ids, public_pack, hotspot_id, owner_character_id)
-		monsters[monster_id] = {"monster_id": monster_id, "position": position, "health": pack_health, "maximum_health": pack_health, "damage": pack_damage, "next_attack_tick": 0, "hotspot_id": hotspot_id, "spawn_region_id": region.get("id", ""), "owner_character_id": owner_character_id}
+		monsters[monster_id] = {"monster_id": monster_id, "position": position, "health": pack_health, "maximum_health": pack_health, "damage": pack_damage, "next_attack_tick": 0, "hotspot_id": hotspot_id, "world_band_id": world_band_id, "reward_source": reward_source, "spawn_region_id": region.get("id", ""), "owner_character_id": owner_character_id}
 
 func _pack_monster_id(index: int, legacy_ids: bool, public_pack: bool, hotspot_id: String, owner_character_id: String) -> String:
 	if legacy_ids:
@@ -784,9 +823,30 @@ func _spawn_monster_rewards(monster: Dictionary, character_id: String) -> void:
 		ground_drops.spawn({"drop_id": "%s:gold" % drop_base_id, "position": monster.position, "kind": "gold", "gold": gold, "eligible_character_ids": [character_id]})
 	var character: Dictionary = characters.get(character_id, {})
 	for item in equipment_definitions.values():
+		if item.get("rarity", "") == "Legendary":
+			continue
 		if str(item.class_id) == str(character.get("class_id", "")) and not character.get("equipment_inventory", []).has(item.id) and not ground_drops.has_uncollected_item(character_id, item.id):
 			ground_drops.spawn({"drop_id": "%s:%s" % [drop_base_id, item.id], "position": monster.position, "kind": "equipment", "item_id": item.id, "eligible_character_ids": [character_id]})
-			return
+			break
+	var reward_source := str(monster.get("reward_source", ""))
+	if not ["Elite", "Boss"].has(reward_source):
+		return
+	var source_id := str(monster.get("world_band_id", "")) if reward_source == "Elite" else str(monster.get("hotspot_id", ""))
+	var legendary := select_legendary_reward(character_id, reward_source, source_id, tick + str(monster.monster_id).hash())
+	if legendary.is_empty() or character.get("equipment_inventory", []).has(legendary.id) or ground_drops.has_uncollected_item(character_id, legendary.id):
+		return
+	ground_drops.spawn({
+		"drop_id": "%s:%s" % [drop_base_id, legendary.id],
+		"position": monster.position,
+		"kind": "equipment",
+		"item_id": legendary.id,
+		"rarity": "Legendary",
+		"display_name": legendary.display_name,
+		"affixes": legendary.affixes,
+		"visual_id": legendary.visual_id,
+		"source_kind": legendary.source_kind,
+		"eligible_character_ids": [character_id]
+	})
 
 func _definitions_by_id(definitions: Array) -> Dictionary:
 	var by_id := {}
@@ -799,7 +859,7 @@ func _equipment_state(class_id: String, inventory: Array, equipped_item_ids: Dic
 		return {}
 	var normalized_inventory: Array = []
 	for item_id in inventory:
-		if not (item_id is String) or not equipment_definitions.has(item_id) or str(equipment_definitions[item_id].class_id) != class_id or normalized_inventory.has(item_id):
+		if not (item_id is String) or not equipment_definitions.has(item_id) or normalized_inventory.has(item_id):
 			return {}
 		normalized_inventory.append(item_id)
 	var normalized_equipped := {}
@@ -809,7 +869,7 @@ func _equipment_state(class_id: String, inventory: Array, equipped_item_ids: Dic
 		if not (slot is String) or not (equipped_item_id is String) or not normalized_inventory.has(equipped_item_id):
 			return {}
 		var item: Dictionary = equipment_definitions.get(equipped_item_id, {})
-		if item.is_empty() or str(item.slot) != slot:
+		if item.is_empty() or str(item.slot) != slot or str(item.class_id) != class_id:
 			return {}
 		normalized_equipped[slot] = equipped_item_id
 		damage_bonus += float(item.damage_bonus)

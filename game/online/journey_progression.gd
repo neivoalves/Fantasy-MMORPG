@@ -69,7 +69,10 @@ func enter_hotspot(character_id: String, hotspot_id: String) -> Dictionary:
 	state.current_world_band_id = _world_band_for_hotspot(str(state.current_map_id), hotspot_id).get("id", "")
 	state.current_hotspot_id = hotspot_id
 	_touch(state)
-	return {"accepted": true, "journey_state": _public_state(state), "pack": hotspot.duplicate(true)}
+	var pack := hotspot.duplicate(true)
+	pack["world_band_id"] = state.current_world_band_id
+	pack["reward_source"] = "Boss" if str(hotspot.get("kind", "")) == "Boss Encounter" else "Elite"
+	return {"accepted": true, "journey_state": _public_state(state), "pack": pack}
 
 func travel(character_id: String, route_id: String, reset_count := 0) -> Dictionary:
 	var state: Dictionary = characters.get(character_id, {})

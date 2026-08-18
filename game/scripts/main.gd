@@ -78,6 +78,7 @@ func _connect_to_map_instance(response: Dictionary) -> void:
 	online_map_client.journey_rejected.connect(func(reason): hud.show_status("Journey action rejected: %s." % reason))
 	online_map_client.admission_rejected.connect(func(reason): hud.show_status("Map Admission rejected: %s." % reason))
 	online_map_client.input_rejected.connect(func(reason): hud.show_status("Action rejected: %s." % reason))
+	online_map_client.legendary_pickup_announced.connect(_on_legendary_pickup_announced)
 	add_child(online_map_client)
 	if online_map_client.connect_to_map(response.gameplay_endpoint, response.ticket, active_package.package_id, active_content_digest, response.get("instance_id", "")) != OK:
 		hud.show_status("Map Admission unavailable: gameplay transport unreachable.")
@@ -92,6 +93,9 @@ func _on_map_admitted(_character_id: String) -> void:
 func _on_skill_book_awarded(skill_id: String, skill_book_id: String) -> void:
 	pending_skill_books.append({"skill_id": skill_id, "book_id": skill_book_id})
 	hud.show_status("Skill Book dropped: %s. Press L to learn it." % skill_id)
+
+func _on_legendary_pickup_announced(announcement: Dictionary) -> void:
+	hud.show_status("Legendary pickup: %s claimed by %s." % [announcement.get("display_name", announcement.get("item_id", "Legendary")), announcement.get("recipient_character_id", "a nearby hunter")])
 
 func _on_skill_access_updated(learned: Array, available: Array, books: Array) -> void:
 	pending_skill_books = books.duplicate(true)
